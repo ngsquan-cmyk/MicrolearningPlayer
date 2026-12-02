@@ -1,0 +1,179 @@
+import { AlertCircle, CheckCircle2, XCircle } from 'lucide-react';
+import { SummaryCardData, WrongAnswerDetail } from '../../types/lesson';
+
+interface SummaryCardProps {
+  card: SummaryCardData;
+  lessonTitle: string;
+  passScore: number;
+  earnedPoints: number;
+  totalPoints: number;
+  wrongAnswers: WrongAnswerDetail[];
+  showReview: boolean;
+}
+
+export function SummaryCard({
+  card,
+  lessonTitle,
+  passScore,
+  earnedPoints,
+  totalPoints,
+  wrongAnswers,
+  showReview,
+}: SummaryCardProps) {
+  const rawScorePercent =
+    totalPoints > 0 ? (earnedPoints / totalPoints) * 100 : 100;
+  const passed = totalPoints === 0 || rawScorePercent >= passScore;
+  const displayScorePercent = Math.floor(rawScorePercent);
+
+  if (showReview) {
+    return (
+      <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+        <div className="mb-5 border-b border-slate-200 pb-4">
+          <h2
+            className="text-xl sm:text-2xl font-bold leading-snug"
+            style={{ color: 'var(--color-accent)' }}
+          >
+            Xem lại câu sai ({wrongAnswers.length})
+          </h2>
+          <p className="mt-1 text-base text-slate-600">{lessonTitle}</p>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-4">
+          {wrongAnswers.map((item, idx) => (
+            <div
+              key={item.cardIndex}
+              className="rounded-xl border border-slate-200 bg-slate-50 p-5"
+            >
+              <p className="mb-1 text-base font-medium text-slate-500">
+                Câu sai {idx + 1} · Thẻ {item.cardIndex + 1}
+              </p>
+              <p className="text-lg font-bold text-slate-900">{item.question}</p>
+
+              <div className="mt-4 flex flex-col gap-2.5 text-base">
+                <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50/70 p-3">
+                  <XCircle
+                    className="mt-0.5 h-5 w-5 shrink-0"
+                    style={{ color: 'var(--color-primary)' }}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-800">Bạn đã chọn: </span>
+                    <span className="text-slate-800">{item.selectedOptionText}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3">
+                  <CheckCircle2
+                    className="mt-0.5 h-5 w-5 shrink-0"
+                    style={{ color: 'var(--color-success)' }}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-800">Đáp án đúng: </span>
+                    <span className="text-slate-800">{item.correctOptionText}</span>
+                  </div>
+                </div>
+              </div>
+
+              {item.explain && (
+                <p className="mt-3 text-base leading-relaxed text-slate-700">
+                  <span className="font-semibold text-slate-900">Giải thích: </span>
+                  {item.explain}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+      <div className="flex flex-col items-center text-center">
+        <div
+          className={`mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${
+            passed ? 'bg-emerald-50' : 'bg-red-50'
+          }`}
+        >
+          {passed ? (
+            <CheckCircle2
+              className="h-9 w-9"
+              style={{ color: 'var(--color-success)' }}
+              aria-hidden="true"
+            />
+          ) : (
+            <AlertCircle
+              className="h-9 w-9"
+              style={{ color: 'var(--color-primary)' }}
+              aria-hidden="true"
+            />
+          )}
+        </div>
+
+        <p className="text-base font-medium text-slate-500">Tổng kết bài học</p>
+        <h2
+          className="mt-1 text-2xl sm:text-3xl font-bold"
+          style={{ color: 'var(--color-accent)' }}
+        >
+          {lessonTitle}
+        </h2>
+
+        {totalPoints > 0 ? (
+          <div className="mt-6 flex flex-col items-center">
+            <div
+              className="text-5xl font-bold tabular-nums tracking-tight"
+              style={{
+                color: passed ? 'var(--color-success)' : 'var(--color-primary)',
+              }}
+            >
+              {displayScorePercent}%
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-base font-semibold">
+              <span
+                style={{
+                  color: passed ? 'var(--color-success)' : 'var(--color-primary)',
+                }}
+              >
+                {passed ? 'Đạt yêu cầu' : 'Chưa đạt yêu cầu'}
+              </span>
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
+              <span className="tabular-nums text-slate-700">
+                {earnedPoints}/{totalPoints} điểm
+              </span>
+              <span aria-hidden="true" className="text-slate-400">
+                ·
+              </span>
+              <span className="tabular-nums text-slate-600">
+                Điểm đạt: {passScore}%
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-6">
+            <span
+              className="text-2xl font-bold"
+              style={{ color: 'var(--color-success)' }}
+            >
+              Hoàn thành bài học
+            </span>
+          </div>
+        )}
+
+        <p className="mt-5 max-w-lg text-base sm:text-lg leading-relaxed text-slate-700">
+          {passed
+            ? card.passText || 'Chúc mừng! Bạn đã hoàn thành bài học.'
+            : card.failText || 'Bạn chưa đạt mức điểm yêu cầu của bài học.'}
+        </p>
+
+        {!passed && (
+          <div className="mt-5 w-full max-w-lg rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-base leading-relaxed text-slate-700">
+            Bấm Thoát bài, sau đó mở lại bài trên eLearning để làm lần mới. Hệ thống giữ kết quả cao nhất của bạn.
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
