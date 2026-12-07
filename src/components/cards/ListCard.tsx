@@ -12,6 +12,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { ListCardData } from '../../types/lesson';
+import { RichText } from '../RichText';
 
 interface ListCardProps {
   card: ListCardData;
@@ -48,17 +49,21 @@ function renderListIcon(iconName?: string) {
 }
 
 export function ListCard({ card }: ListCardProps) {
+  const smallLabel = card.label?.trim();
+
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-      <div className="mb-6">
-        <p className="mb-1 text-base font-medium text-slate-500">
-          Điểm chính · {card.items.length} nội dung
-        </p>
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+      <div className="mb-5">
+        {smallLabel && (
+          <p className="mb-1 text-[0.8em] font-medium text-slate-500">
+            {smallLabel}
+          </p>
+        )}
         <h2
-          className="text-xl sm:text-2xl font-bold leading-snug"
+          className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
           style={{ color: 'var(--color-accent)' }}
         >
-          {card.title}
+          <RichText text={card.title} inline />
         </h2>
       </div>
 
@@ -68,17 +73,18 @@ export function ListCard({ card }: ListCardProps) {
             typeof rawItem === 'string' ? { text: rawItem, icon: undefined } : rawItem;
 
           return (
-            <li key={idx} className="flex items-start gap-4 py-4">
+            <li key={idx} className="flex items-start gap-3.5 py-4">
               <div
                 className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100"
                 style={{ color: 'var(--color-primary)' }}
               >
                 {renderListIcon(item.icon)}
               </div>
-              <div className="flex-1 pt-1">
-                <p className="text-base sm:text-lg leading-relaxed text-slate-800">
-                  {item.text}
-                </p>
+              <div className="min-w-0 flex-1 pt-1">
+                <RichText
+                  text={item.text}
+                  className="text-[1em] leading-relaxed text-slate-800"
+                />
               </div>
             </li>
           );

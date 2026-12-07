@@ -1,11 +1,13 @@
 import { ExternalLink } from 'lucide-react';
 import {
+  FontSizePreset,
   HtmlAttemptRecord,
   LessonContent,
   MediaAssetMeta,
 } from '../../types/lesson';
 import { calculateTotalPackageBytes } from '../../utils/scormExporter';
 import { formatFileSize } from '../../utils/mediaProcessor';
+import { FONT_SIZE_OPTIONS } from '../../utils/fontSize';
 import {
   buildFilledGoogleFormUrl,
   formatLocalDateTime,
@@ -13,6 +15,7 @@ import {
   generateVerificationCode,
   inspectGoogleFormUrl,
 } from '../../utils/htmlResultStorage';
+import { RichTextarea } from './RichTextarea';
 
 interface LessonSettingsPanelProps {
   lesson: LessonContent;
@@ -26,7 +29,16 @@ export function LessonSettingsPanel({
   onChange,
 }: LessonSettingsPanelProps) {
   const hasTest = lesson.cards.some(
-    (c) => !c.hidden && (c.type === 'mcq' || c.type === 'mcq_multi'),
+    (c) =>
+      !c.hidden &&
+      (c.type === 'mcq' ||
+        c.type === 'mcq_multi' ||
+        c.type === 'ordering' ||
+        c.type === 'hotspot' ||
+        c.type === 'categorize' ||
+        c.type === 'numeric' ||
+        c.type === 'scenario' ||
+        c.type === 'roleplay'),
   );
   const totalBytes = calculateTotalPackageBytes(lesson.cards, assetMetas);
   const maxMB = lesson.settings?.maxPackageMB ?? 50;
@@ -63,6 +75,12 @@ export function LessonSettingsPanel({
       verificationCode: sampleCode,
       answers: {},
       mcqOrders: {},
+      openAnswers: {
+        0: {
+          response: 'Câu trả lời mở mẫu của nhân viên kiểm thử.',
+          submitted: true,
+        },
+      },
     };
     const testUrl = buildFilledGoogleFormUrl(
       rawGoogleFormUrl,
@@ -158,30 +176,57 @@ export function LessonSettingsPanel({
         <label className="block text-base font-semibold text-slate-900">
           Mô tả bài học
         </label>
-        <textarea
-          rows={3}
+        <RichTextarea
+          minRows={2}
+          showToolbar={false}
           value={lesson.description ?? ''}
-          onChange={(e) => onChange({ ...lesson, description: e.target.value })}
-          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 focus:border-[#0068B8] focus:outline-none"
+          onChange={(next) => onChange({ ...lesson, description: next })}
+          className="mt-1.5"
         />
       </div>
 
-      <div>
-        <label className="block text-base font-semibold text-slate-900">
-          Điểm đạt (%)
-        </label>
-        <input
-          type="number"
-          min={0}
-          max={100}
-          value={lesson.settings?.passScore ?? 80}
-          onChange={(e) =>
-            updateSettings({
-              passScore: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-            })
-          }
-          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 tabular-nums focus:border-[#0068B8] focus:outline-none"
-        />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className="block text-base font-semibold text-slate-900">
+            Điểm đạt (%)
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={lesson.settings?.passScore ?? 80}
+            onChange={(e) =>
+              updateSettings({
+                passScore: Math.max(
+                  0,
+                  Math.min(100, Number(e.target.value) || 0),
+                ),
+              })
+            }
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 tabular-nums focus:border-[#0068B8] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="block text-base font-semibold text-slate-900">
+            Cỡ chữ mặc định
+          </label>
+          <select
+            value={lesson.settings?.defaultFontSize ?? 'md'}
+            onChange={(e) =>
+              updateSettings({
+                defaultFontSize: e.target.value as FontSizePreset,
+              })
+            }
+            className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 focus:border-[#0068B8] focus:outline-none"
+          >
+            {FONT_SIZE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label} ({opt.px}px)
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="flex flex-col gap-3 border-t border-slate-200 pt-4">
@@ -217,6 +262,20 @@ export function LessonSettingsPanel({
             type="checkbox"
             checked={Boolean(lesson.settings?.mustWatchVideo)}
             onChange={(e) => updateSettings({ mustWatchVideo: e.target.checked })}
+            className="h-5 w-5 accent-[#C8102E] cursor-pointer"
+          />
+        </label>
+
+        <label className="flex min-h-[44px] items-center justify-between gap-3 cursor-pointer">
+          <span className="text-base font-medium text-slate-800">
+            Hiện dòng nhắc học ngoài eLearning
+          </span>
+          <input
+            type="checkbox"
+            checked={Boolean(lesson.settings?.showOfflineNotice)}
+            onChange={(e) =>
+              updateSettings({ showOfflineNotice: e.target.checked })
+            }
             className="h-5 w-5 accent-[#C8102E] cursor-pointer"
           />
         </label>
@@ -256,7 +315,7 @@ export function LessonSettingsPanel({
           </button>
         </div>
         <p className="mt-1.5 text-base leading-relaxed text-slate-600">
-          Dùng chữ giữ chỗ {'{{HOTEN}}'} {'{{MANV}}'} {'{{MABAI}}'} {'{{TENBAI}}'} {'{{DIEM}}'} {'{{KETQUA}}'} {'{{NGAY}}'} {'{{MA}}'}
+          Dùng chữ giữ chỗ {'{{HOTEN}}'} {'{{MANV}}'} {'{{MABAI}}'} {'{{TENBAI}}'} {'{{DIEM}}'} {'{{KETQUA}}'} {'{{NGAY}}'} {'{{MA}}'} {'{{TRALOI}}'}
         </p>
         {rawGoogleFormUrl && googleFormInspection.entries.length > 0 && (
           <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3">

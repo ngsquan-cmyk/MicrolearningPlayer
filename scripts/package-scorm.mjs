@@ -51,9 +51,9 @@ function collectFiles(dir, baseDir = dir) {
   return results;
 }
 
-// Collect real files inside dist/ excluding imsmanifest.xml (we regenerate it cleanly)
+// Collect real files inside dist/ excluding imsmanifest.xml and player.html (player.html is written as index.html)
 const distFiles = collectFiles(distDir)
-  .filter((rel) => rel !== 'imsmanifest.xml')
+  .filter((rel) => rel !== 'imsmanifest.xml' && rel !== 'player.html')
   .sort((a, b) => {
     if (a === 'index.html') return -1;
     if (b === 'index.html') return 1;
@@ -126,20 +126,16 @@ function buildZipBuffer(files) {
   const centralParts = [];
   let offset = 0;
 
+  const playerHtmlPath = path.join(distDir, 'player.html');
+
   for (const file of files) {
     const nameBuf = Buffer.from(file.relPath, 'utf8');
-    let rawBuf = fs.readFileSync(file.fullPath);
-    if (file.relPath === 'index.html') {
-      let html = rawBuf.toString('utf8');
-      if (!html.includes('window.__MM_PLAYER_ONLY__')) {
-        html = html.replace(
-          /<head([^>]*)>/i,
-          '<head$1>\n    <script>window.__MM_PLAYER_ONLY__=true</script>',
-        );
-        rawBuf = Buffer.from(html, 'utf8');
-      }
-    }
-    const stat = fs.statSync(file.fullPath);
+    const sourcePath =
+      file.relPath === 'index.html' && fs.existsSync(playerHtmlPath)
+        ? playerHtmlPath
+        : file.fullPath;
+    const rawBuf = fs.readFileSync(sourcePath);
+    const stat = fs.statSync(sourcePath);
     const { dosTime, dosDate } = toDosTimeDate(stat.mtime);
     const crc = crc32(rawBuf);
 

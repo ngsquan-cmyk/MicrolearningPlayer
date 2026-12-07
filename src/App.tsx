@@ -7,9 +7,20 @@ import {
   LessonCard,
   LessonContent,
   McqAnswerState,
+  OpenQuestionAnswerState,
+  CategorizeAnswerState,
+  HotspotAnswerState,
+  NumericAnswerState,
+  OrderingAnswerState,
+  ScenarioAnswerState,
   VideoProgressState,
 } from './types/lesson';
 import { loadLessonContent, prepareLessonCards } from './utils/lessonLoader';
+import { buildScenarioAnswerState } from './utils/scenarioUtils';
+import { evaluateOrderingAnswer } from './utils/orderingUtils';
+import { evaluateHotspotAnswer } from './utils/hotspotUtils';
+import { evaluateCategorizeAnswer } from './utils/categorizeUtils';
+import { evaluateNumericAnswer } from './utils/numericUtils';
 import { ScormResumeData, scormService } from './scorm/scormService';
 import {
   clearHtmlAttempt,
@@ -42,12 +53,36 @@ export default function App() {
   const [lesson, setLesson] = useState<LessonContent | null>(null);
   const [cards, setCards] = useState<LessonCard[]>([]);
   const [mcqOrders, setMcqOrders] = useState<Record<number, number[]>>({});
+  const [scenarioOrders, setScenarioOrders] = useState<
+    Record<number, number[][]>
+  >({});
+  const [orderingOrders, setOrderingOrders] = useState<
+    Record<number, number[]>
+  >({});
   const [initialIndex, setInitialIndex] = useState(0);
   const [initialAnswers, setInitialAnswers] = useState<
     Record<number, McqAnswerState>
   >({});
   const [initialVideoProgress, setInitialVideoProgress] = useState<
     Record<number, VideoProgressState>
+  >({});
+  const [initialOpenAnswers, setInitialOpenAnswers] = useState<
+    Record<number, OpenQuestionAnswerState>
+  >({});
+  const [initialScenarioAnswers, setInitialScenarioAnswers] = useState<
+    Record<number, ScenarioAnswerState>
+  >({});
+  const [initialOrderingAnswers, setInitialOrderingAnswers] = useState<
+    Record<number, OrderingAnswerState>
+  >({});
+  const [initialHotspotAnswers, setInitialHotspotAnswers] = useState<
+    Record<number, HotspotAnswerState>
+  >({});
+  const [initialCategorizeAnswers, setInitialCategorizeAnswers] = useState<
+    Record<number, CategorizeAnswerState>
+  >({});
+  const [initialNumericAnswers, setInitialNumericAnswers] = useState<
+    Record<number, NumericAnswerState>
   >({});
   const [pendingResume, setPendingResume] = useState<{
     lesson: LessonContent;
@@ -84,9 +119,17 @@ export default function App() {
     setLesson(data);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(0);
     setInitialAnswers({});
     setInitialVideoProgress({});
+    setInitialOpenAnswers({});
+    setInitialScenarioAnswers({});
+    setInitialOrderingAnswers({});
+    setInitialHotspotAnswers({});
+    setInitialCategorizeAnswers({});
+    setInitialNumericAnswers({});
     setPendingResume(null);
     if (notifyScorm) {
       scormService.startFreshSession();
@@ -97,7 +140,12 @@ export default function App() {
     if (!pendingResume) return;
     const { lesson: data, resumeData } = pendingResume;
     const savedOrders = resumeData.suspendPayload?.mcqOrders;
-    const prepared = prepareLessonCards(data, savedOrders);
+    const savedScenarioOrders = resumeData.suspendPayload?.scenarioOrders;
+    const savedOrderingOrders = resumeData.suspendPayload?.orderingOrders;
+    const prepared = prepareLessonCards(data, savedOrders, {
+      savedScenarioOrders,
+      savedOrderingOrders,
+    });
 
     const restoredAnswers: Record<number, McqAnswerState> = {};
     const rawAnswers = resumeData.suspendPayload?.answers ?? {};
@@ -146,6 +194,73 @@ export default function App() {
       }
     }
 
+    const restoredScenarioAnswers: Record<number, ScenarioAnswerState> = {};
+    const rawScenarios = resumeData.suspendPayload?.scenarioAnswers ?? {};
+    for (const [key, raw] of Object.entries(rawScenarios)) {
+      const cardIdx = Number(key);
+      const card = prepared.cards[cardIdx];
+      if (!card || (card.type !== 'scenario' && card.type !== 'roleplay')) continue;
+      restoredScenarioAnswers[cardIdx] = buildScenarioAnswerState(
+        card,
+        raw.path,
+        raw.completed,
+      );
+    }
+
+    const restoredOrderingAnswers: Record<number, OrderingAnswerState> = {};
+    const rawOrdering = resumeData.suspendPayload?.orderingAnswers ?? {};
+    for (const [key, raw] of Object.entries(rawOrdering)) {
+      const cardIdx = Number(key);
+      const card = prepared.cards[cardIdx];
+      if (!card || card.type !== 'ordering') continue;
+      restoredOrderingAnswers[cardIdx] = evaluateOrderingAnswer(
+        card,
+        raw.currentOrder,
+        raw.submitted,
+        prepared.orderingOrders[cardIdx],
+      );
+    }
+
+    const restoredHotspotAnswers: Record<number, HotspotAnswerState> = {};
+    const rawHotspot = resumeData.suspendPayload?.hotspotAnswers ?? {};
+    for (const [key, raw] of Object.entries(rawHotspot)) {
+      const cardIdx = Number(key);
+      const card = prepared.cards[cardIdx];
+      if (!card || card.type !== 'hotspot') continue;
+      restoredHotspotAnswers[cardIdx] = evaluateHotspotAnswer(card, {
+        foundIndices: raw.foundIndices,
+        wrongTaps: raw.wrongTaps,
+        gaveUp: raw.gaveUp,
+        completed: raw.completed,
+      });
+    }
+
+    const restoredCategorizeAnswers: Record<number, CategorizeAnswerState> = {};
+    const rawCat = resumeData.suspendPayload?.categorizeAnswers ?? {};
+    for (const [key, raw] of Object.entries(rawCat)) {
+      const cardIdx = Number(key);
+      const card = prepared.cards[cardIdx];
+      if (!card || card.type !== 'categorize') continue;
+      restoredCategorizeAnswers[cardIdx] = evaluateCategorizeAnswer(
+        card,
+        raw.assignments,
+        raw.submitted,
+      );
+    }
+
+    const restoredNumericAnswers: Record<number, NumericAnswerState> = {};
+    const rawNum = resumeData.suspendPayload?.numericAnswers ?? {};
+    for (const [key, raw] of Object.entries(rawNum)) {
+      const cardIdx = Number(key);
+      const card = prepared.cards[cardIdx];
+      if (!card || card.type !== 'numeric') continue;
+      restoredNumericAnswers[cardIdx] = evaluateNumericAnswer(
+        card,
+        raw.rawInput,
+        raw.submitted,
+      );
+    }
+
     const clampedIndex = Math.max(
       0,
       Math.min(prepared.cards.length - 1, resumeData.savedCardIndex),
@@ -154,9 +269,17 @@ export default function App() {
     setLesson(data);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(clampedIndex);
     setInitialAnswers(restoredAnswers);
     setInitialVideoProgress(resumeData.suspendPayload?.videoProgress ?? {});
+    setInitialOpenAnswers(resumeData.suspendPayload?.openAnswers ?? {});
+    setInitialScenarioAnswers(restoredScenarioAnswers);
+    setInitialOrderingAnswers(restoredOrderingAnswers);
+    setInitialHotspotAnswers(restoredHotspotAnswers);
+    setInitialCategorizeAnswers(restoredCategorizeAnswers);
+    setInitialNumericAnswers(restoredNumericAnswers);
     setPendingResume(null);
   };
 
@@ -173,7 +296,6 @@ export default function App() {
       const searchParams = new URLSearchParams(window.location.search);
       const isHtmlMode =
         Boolean(window.__MM_HTML_MODE__) || searchParams.get('mode') === 'html';
-      const isPlayerOnlyFlag = Boolean(window.__MM_PLAYER_ONLY__);
       const isFileProtocol = window.location.protocol === 'file:';
       const isPlayerParam = searchParams.get('mode') === 'player';
 
@@ -196,7 +318,10 @@ export default function App() {
 
         const savedAttempt = loadHtmlAttempt(sampleData.id);
         if (savedAttempt) {
-          const prepared = prepareLessonCards(sampleData, savedAttempt.mcqOrders);
+          const prepared = prepareLessonCards(sampleData, savedAttempt.mcqOrders, {
+            savedScenarioOrders: savedAttempt.scenarioOrders,
+            savedOrderingOrders: savedAttempt.orderingOrders,
+          });
           const summaryIdx = prepared.cards.findIndex(
             (card) => card.type === 'summary',
           );
@@ -208,9 +333,17 @@ export default function App() {
           setLesson(sampleData);
           setCards(prepared.cards);
           setMcqOrders(prepared.mcqOrders);
+          setScenarioOrders(prepared.scenarioOrders);
+          setOrderingOrders(prepared.orderingOrders);
           setInitialIndex(targetIdx);
           setInitialAnswers(savedAttempt.answers ?? {});
           setInitialVideoProgress({});
+          setInitialOpenAnswers(savedAttempt.openAnswers ?? {});
+          setInitialScenarioAnswers(savedAttempt.scenarioAnswers ?? {});
+          setInitialOrderingAnswers(savedAttempt.orderingAnswers ?? {});
+          setInitialHotspotAnswers(savedAttempt.hotspotAnswers ?? {});
+          setInitialCategorizeAnswers(savedAttempt.categorizeAnswers ?? {});
+          setInitialNumericAnswers(savedAttempt.numericAnswers ?? {});
           setPendingResume(null);
           setPendingHtmlEntry(null);
           setPendingHtmlResume(null);
@@ -225,7 +358,13 @@ export default function App() {
             const hasStarted =
               savedProgress.cardIndex > 0 ||
               Object.keys(savedProgress.answers ?? {}).length > 0 ||
-              Object.keys(savedProgress.videoProgress ?? {}).length > 0;
+              Object.keys(savedProgress.videoProgress ?? {}).length > 0 ||
+              Object.keys(savedProgress.openAnswers ?? {}).length > 0 ||
+              Object.keys(savedProgress.scenarioAnswers ?? {}).length > 0 ||
+              Object.keys(savedProgress.orderingAnswers ?? {}).length > 0 ||
+              Object.keys(savedProgress.hotspotAnswers ?? {}).length > 0 ||
+              Object.keys(savedProgress.categorizeAnswers ?? {}).length > 0 ||
+              Object.keys(savedProgress.numericAnswers ?? {}).length > 0;
 
             setPendingResume(null);
             setPendingHtmlEntry(null);
@@ -244,13 +383,25 @@ export default function App() {
               const prepared = prepareLessonCards(
                 sampleData,
                 savedProgress.mcqOrders,
+                {
+                  savedScenarioOrders: savedProgress.scenarioOrders,
+                  savedOrderingOrders: savedProgress.orderingOrders,
+                },
               );
               setLesson(sampleData);
               setCards(prepared.cards);
               setMcqOrders(prepared.mcqOrders);
+              setScenarioOrders(prepared.scenarioOrders);
+              setOrderingOrders(prepared.orderingOrders);
               setInitialIndex(0);
               setInitialAnswers({});
               setInitialVideoProgress({});
+              setInitialOpenAnswers({});
+              setInitialScenarioAnswers({});
+              setInitialOrderingAnswers({});
+              setInitialHotspotAnswers({});
+              setInitialCategorizeAnswers({});
+              setInitialNumericAnswers({});
               setPendingHtmlResume(null);
             }
           } else {
@@ -271,12 +422,7 @@ export default function App() {
       setIsHtmlSession(false);
       const scormInfo = scormService.initialize(sampleData?.cards.length ?? 1);
 
-      if (
-        isPlayerOnlyFlag ||
-        scormInfo !== null ||
-        isFileProtocol ||
-        isPlayerParam
-      ) {
+      if (scormInfo !== null || isFileProtocol || isPlayerParam) {
         setCanReturnToEditor(false);
         setAppMode('player');
         if (!sampleData) {
@@ -336,6 +482,8 @@ export default function App() {
       cardIndex: 0,
       answers: {},
       mcqOrders: prepared.mcqOrders,
+      scenarioOrders: prepared.scenarioOrders,
+      orderingOrders: prepared.orderingOrders,
       videoProgress: {},
       updatedAt: Date.now(),
     });
@@ -348,9 +496,17 @@ export default function App() {
     setLesson(pendingHtmlEntry);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(0);
     setInitialAnswers({});
     setInitialVideoProgress({});
+    setInitialOpenAnswers({});
+    setInitialScenarioAnswers({});
+    setInitialOrderingAnswers({});
+    setInitialHotspotAnswers({});
+    setInitialCategorizeAnswers({});
+    setInitialNumericAnswers({});
     setPendingResume(null);
     setPlayerRetryKey((k) => k + 1);
   };
@@ -358,7 +514,10 @@ export default function App() {
   const handleContinueHtmlResume = () => {
     if (!pendingHtmlResume) return;
     const { lesson: data, progress } = pendingHtmlResume;
-    const prepared = prepareLessonCards(data, progress.mcqOrders);
+    const prepared = prepareLessonCards(data, progress.mcqOrders, {
+      savedScenarioOrders: progress.scenarioOrders,
+      savedOrderingOrders: progress.orderingOrders,
+    });
     const clampedIndex = Math.max(
       0,
       Math.min(prepared.cards.length - 1, progress.cardIndex),
@@ -367,9 +526,17 @@ export default function App() {
     setLesson(data);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(clampedIndex);
     setInitialAnswers(progress.answers ?? {});
     setInitialVideoProgress(progress.videoProgress ?? {});
+    setInitialOpenAnswers(progress.openAnswers ?? {});
+    setInitialScenarioAnswers(progress.scenarioAnswers ?? {});
+    setInitialOrderingAnswers(progress.orderingAnswers ?? {});
+    setInitialHotspotAnswers(progress.hotspotAnswers ?? {});
+    setInitialCategorizeAnswers(progress.categorizeAnswers ?? {});
+    setInitialNumericAnswers(progress.numericAnswers ?? {});
     setHtmlLearner({
       fullName: progress.learnerName,
       employeeId: progress.employeeId,
@@ -392,6 +559,8 @@ export default function App() {
       cardIndex: 0,
       answers: {},
       mcqOrders: prepared.mcqOrders,
+      scenarioOrders: prepared.scenarioOrders,
+      orderingOrders: prepared.orderingOrders,
       videoProgress: {},
       updatedAt: Date.now(),
     });
@@ -403,9 +572,17 @@ export default function App() {
     setLesson(data);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(0);
     setInitialAnswers({});
     setInitialVideoProgress({});
+    setInitialOpenAnswers({});
+    setInitialScenarioAnswers({});
+    setInitialOrderingAnswers({});
+    setInitialHotspotAnswers({});
+    setInitialCategorizeAnswers({});
+    setInitialNumericAnswers({});
     setInitialHtmlAttempt(null);
     setPendingHtmlResume(null);
     setPlayerRetryKey((k) => k + 1);
@@ -424,6 +601,8 @@ export default function App() {
         cardIndex: 0,
         answers: {},
         mcqOrders: prepared.mcqOrders,
+        scenarioOrders: prepared.scenarioOrders,
+        orderingOrders: prepared.orderingOrders,
         videoProgress: {},
         updatedAt: Date.now(),
       });
@@ -431,9 +610,17 @@ export default function App() {
     setLesson(lesson);
     setCards(prepared.cards);
     setMcqOrders(prepared.mcqOrders);
+    setScenarioOrders(prepared.scenarioOrders);
+    setOrderingOrders(prepared.orderingOrders);
     setInitialIndex(0);
     setInitialAnswers({});
     setInitialVideoProgress({});
+    setInitialOpenAnswers({});
+    setInitialScenarioAnswers({});
+    setInitialOrderingAnswers({});
+    setInitialHotspotAnswers({});
+    setInitialCategorizeAnswers({});
+    setInitialNumericAnswers({});
     setInitialHtmlAttempt(null);
     setPlayerRetryKey((k) => k + 1);
   }, [htmlLearner, lesson]);
@@ -832,7 +1019,15 @@ export default function App() {
       initialIndex={initialIndex}
       initialAnswers={initialAnswers}
       initialMcqOrders={mcqOrders}
+      initialScenarioOrders={scenarioOrders}
+      initialOrderingOrders={orderingOrders}
       initialVideoProgress={initialVideoProgress}
+      initialOpenAnswers={initialOpenAnswers}
+      initialScenarioAnswers={initialScenarioAnswers}
+      initialOrderingAnswers={initialOrderingAnswers}
+      initialHotspotAnswers={initialHotspotAnswers}
+      initialCategorizeAnswers={initialCategorizeAnswers}
+      initialNumericAnswers={initialNumericAnswers}
       htmlMode={isHtmlSession}
       htmlLearner={htmlLearner}
       initialHtmlAttempt={initialHtmlAttempt}

@@ -166,4 +166,53 @@
   .flip-inner {
     transition-duration: 0.01ms;
   }
+  .card-moved-flash {
+    animation-duration: 0.01ms !important;
+  }
 }
+
+/* Editor card list: SortableJS drop indicator & post-move flash */
+.sortable-drop-ghost {
+  position: relative;
+  opacity: 0.55;
+  border-color: #C8102E !important;
+  background-color: rgba(200, 16, 46, 0.06) !important;
+}
+
+.sortable-drop-ghost::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: -6px;
+  height: 3px;
+  border-radius: 9999px;
+  background-color: #C8102E;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.sortable-chosen-card {
+  box-shadow: 0 8px 20px -6px rgba(17, 24, 39, 0.22);
+}
+
+@keyframes mm-card-moved-flash {
+  0%, 100% {
+    border-color: #C8102E;
+    box-shadow: 0 0 0 0 rgba(200, 16, 46, 0);
+  }
+  20%, 60% {
+    border-color: #C8102E;
+    box-shadow: 0 0 0 3px rgba(200, 16, 46, 0.45);
+  }
+  40%, 80% {
+    border-color: #C8102E;
+    box-shadow: 0 0 0 1px rgba(200, 16, 46, 0.15);
+  }
+}
+
+.card-moved-flash {
+  animation: mm-card-moved-flash 1s ease-out;
+}
+

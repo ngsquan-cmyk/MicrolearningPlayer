@@ -1,7 +1,21 @@
 import JSZip from 'jszip';
 import { LessonCard, LessonContent, MediaAssetMeta } from '../types/lesson';
 import { StoredAssetRecord } from './editorStorage';
+import { analyzeScenarioGraph } from './scenarioUtils';
+import {
+  MAX_CATEGORIZE_GROUPS,
+  MAX_CATEGORIZE_ITEMS,
+  MIN_CATEGORIZE_GROUPS,
+  MIN_CATEGORIZE_ITEMS,
+  filterVisibleCategorizeCard,
+} from './categorizeUtils';
 import { validateGoogleFormUrl } from './htmlResultStorage';
+import {
+  PreparedExportBundle,
+  collectReferencedMediaPaths,
+  prepareLessonForExport,
+  triggerBlobDownload,
+} from './exportPreparation';
 
 export interface ExportValidationIssue {
   severity: 'error' | 'warning';
@@ -11,7 +25,7 @@ export interface ExportValidationIssue {
 
 const EXTERNAL_LINK_REGEX = /https?:\/\//i;
 const DISALLOWED_STORE_TERM_REGEX = /(cửa\s*hàng|siêu\s*thị)/i;
-const PLAYER_BASE_OVERHEAD_BYTES = 1024 * 1024; // ~1 MB for index.html + scripts + fonts
+const PLAYER_BASE_OVERHEAD_BYTES = 800 * 1024; // standalone player.html + scripts + fonts
 
 const TEMPLATE_PLACEHOLDER_TEXTS = new Set<string>([
   'bài học mới',
@@ -65,20 +79,6 @@ function escapeXml(str: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
-}
-
-function collectReferencedMediaPaths(cards: LessonCard[]): string[] {
-  const paths = new Set<string>();
-  for (const card of cards) {
-    if (card.hidden) continue;
-    if (card.type === 'title' && card.image) paths.add(card.image);
-    if (card.type === 'text_image' && card.image) paths.add(card.image);
-    if (card.type === 'video') {
-      if (card.src) paths.add(card.src);
-      if (card.poster) paths.add(card.poster);
-    }
-  }
-  return Array.from(paths);
 }
 
 export function calculateTotalPackageBytes(
@@ -140,11 +140,70 @@ function collectCardTextValues(card: LessonCard): string[] {
       break;
     case 'mcq':
       texts.push(card.question, ...card.options);
+      if (card.optionFeedback) texts.push(...card.optionFeedback);
       if (card.explain) texts.push(card.explain);
       break;
     case 'mcq_multi':
       texts.push(card.question, ...card.options);
       if (card.explain) texts.push(card.explain);
+      break;
+    case 'open_question':
+      texts.push(card.question, card.hint, ...card.criteria);
+      break;
+    case 'ordering':
+      texts.push(card.question, ...card.items);
+      if (card.explain) texts.push(card.explain);
+      break;
+    case 'hotspot':
+      if (card.title) texts.push(card.title);
+      if (card.instruction) texts.push(card.instruction);
+      for (const z of card.zones ?? []) {
+        if (z.name) texts.push(z.name);
+        if (z.explain) texts.push(z.explain);
+      }
+      break;
+    case 'categorize': {
+      const visibleCard = filterVisibleCategorizeCard(card);
+      if (visibleCard.question) texts.push(visibleCard.question);
+      if (visibleCard.instruction) texts.push(visibleCard.instruction);
+      for (const g of visibleCard.groups ?? []) {
+        if (g) texts.push(g);
+      }
+      for (const item of visibleCard.items ?? []) {
+        if (item.text) texts.push(item.text);
+      }
+      if (visibleCard.explain) texts.push(visibleCard.explain);
+      break;
+    }
+    case 'numeric':
+      if (card.question) texts.push(card.question);
+      if (card.instruction) texts.push(card.instruction);
+      if (card.unit) texts.push(card.unit);
+      if (card.stepsExplain) texts.push(card.stepsExplain);
+      break;
+    case 'scenario':
+      if (card.title) texts.push(card.title);
+      for (const step of card.steps) {
+        texts.push(step.situation);
+        if (step.sampleAnswer) texts.push(step.sampleAnswer);
+        if (step.keyPoints) texts.push(...step.keyPoints);
+        for (const ch of step.choices) {
+          texts.push(ch.text, ch.feedback);
+        }
+      }
+      break;
+    case 'roleplay':
+      if (card.title) texts.push(card.title);
+      if (card.character?.name) texts.push(card.character.name);
+      if (card.character?.role) texts.push(card.character.role);
+      for (const step of card.steps) {
+        texts.push(step.situation);
+        if (step.sampleAnswer) texts.push(step.sampleAnswer);
+        if (step.keyPoints) texts.push(...step.keyPoints);
+        for (const ch of step.choices) {
+          texts.push(ch.text, ch.reply, ch.feedback);
+        }
+      }
       break;
     case 'summary':
       if (card.passText) texts.push(card.passText);
@@ -461,6 +520,384 @@ export function validateLessonForExport(
         });
       }
     }
+
+    if (card.type === 'open_question') {
+      if (!card.question.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Câu hỏi mở): Chưa nhập nội dung câu hỏi.`,
+        });
+      }
+      if (!card.hint.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Câu hỏi mở): Chưa nhập gợi ý trả lời.`,
+        });
+      }
+      if (
+        !Array.isArray(card.criteria) ||
+        card.criteria.length < 2 ||
+        card.criteria.length > 4 ||
+        card.criteria.some((c) => !c.trim())
+      ) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Câu hỏi mở): Cần 2–4 tiêu chí tự kiểm tra và không để trống.`,
+        });
+      }
+    }
+
+    if (card.type === 'ordering') {
+      if (!card.question.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Sắp xếp thứ tự): Chưa nhập đề bài.`,
+        });
+      }
+      if (
+        !Array.isArray(card.items) ||
+        card.items.length < 3 ||
+        card.items.length > 8 ||
+        card.items.some((item) => !item.trim())
+      ) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Sắp xếp thứ tự): Cần 3–8 bước và không để trống bước nào.`,
+        });
+      }
+    }
+
+    if (card.type === 'hotspot') {
+      if (!card.title.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tìm lỗi trên ảnh): Chưa nhập đề bài.`,
+        });
+      }
+      if (!card.image || !card.image.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tìm lỗi trên ảnh): Chưa tải ảnh kiểm tra lỗi.`,
+        });
+      }
+      if (!Array.isArray(card.zones) || card.zones.length < 1 || card.zones.length > 6) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tìm lỗi trên ảnh): Cần đặt từ 1 đến 6 vùng lỗi trên ảnh.`,
+        });
+      } else {
+        card.zones.forEach((zone, zIdx) => {
+          if (!zone.name.trim()) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Tìm lỗi trên ảnh): Vùng lỗi #${zIdx + 1} chưa nhập tên lỗi.`,
+            });
+          }
+          if (!zone.explain.trim()) {
+            issues.push({
+              severity: 'warning',
+              cardIndex: idx,
+              message: `${label} (Tìm lỗi trên ảnh): Vùng lỗi #${zIdx + 1} nên có giải thích để học viên hiểu rõ.`,
+            });
+          }
+        });
+      }
+    }
+
+    if (card.type === 'categorize') {
+      const visibleCard = filterVisibleCategorizeCard(card);
+      const hasHiddenGroups =
+        Array.isArray(card.groups) && visibleCard.groups.length < card.groups.length;
+      if (!card.question.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Phân loại): Chưa nhập đề bài.`,
+        });
+      }
+      if (
+        !Array.isArray(card.groups) ||
+        card.groups.length < MIN_CATEGORIZE_GROUPS ||
+        card.groups.length > MAX_CATEGORIZE_GROUPS
+      ) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Phân loại): Cần ${MIN_CATEGORIZE_GROUPS}–${MAX_CATEGORIZE_GROUPS} nhóm.`,
+        });
+      } else if (visibleCard.groups.length < MIN_CATEGORIZE_GROUPS) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Phân loại): Cần hiển thị ít nhất ${MIN_CATEGORIZE_GROUPS} nhóm cho học viên.`,
+        });
+      } else if (visibleCard.groups.some((g) => !g.trim())) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Phân loại): Không để trống tên nhóm đang hiển thị.`,
+        });
+      }
+      if (!Array.isArray(card.items) || card.items.length > MAX_CATEGORIZE_ITEMS) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Phân loại): Cần từ ${MIN_CATEGORIZE_ITEMS} đến ${MAX_CATEGORIZE_ITEMS} mục để phân loại.`,
+        });
+      } else if (visibleCard.items.length < MIN_CATEGORIZE_ITEMS) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: hasHiddenGroups
+            ? `${label} (Phân loại): Chỉ còn ${visibleCard.items.length} mục hiển thị sau khi ẩn nhóm (cần ít nhất ${MIN_CATEGORIZE_ITEMS} mục hiển thị).`
+            : `${label} (Phân loại): Cần từ ${MIN_CATEGORIZE_ITEMS} đến ${MAX_CATEGORIZE_ITEMS} mục để phân loại.`,
+        });
+      } else {
+        visibleCard.items.forEach((item, iIdx) => {
+          if (!item.text.trim() && !item.image?.trim()) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Phân loại): Mục hiển thị #${iIdx + 1} cần có chữ hoặc ảnh.`,
+            });
+          }
+          if (
+            !Number.isInteger(item.groupIndex) ||
+            item.groupIndex < 0 ||
+            item.groupIndex >= visibleCard.groups.length
+          ) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Phân loại): Mục hiển thị #${iIdx + 1} chưa chọn nhóm đúng hợp lệ.`,
+            });
+          }
+        });
+      }
+    }
+
+    if (card.type === 'numeric') {
+      if (!card.question.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tính nhanh): Chưa nhập câu hỏi.`,
+        });
+      }
+      if (typeof card.answer !== 'number' || !Number.isFinite(card.answer)) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tính nhanh): Đáp án số chưa hợp lệ.`,
+        });
+      }
+      if (
+        card.tolerance !== undefined &&
+        (!Number.isFinite(card.tolerance) || card.tolerance < 0)
+      ) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tính nhanh): Sai số cho phép phải lớn hơn hoặc bằng 0.`,
+        });
+      }
+    }
+
+    if (card.type === 'scenario') {
+      if (!card.title.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tình huống): Chưa nhập tiêu đề tình huống.`,
+        });
+      }
+      if (!Array.isArray(card.steps) || card.steps.length < 1 || card.steps.length > 5) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Tình huống): Cần từ 1 đến 5 bước.`,
+        });
+      } else {
+        card.steps.forEach((step, sIdx) => {
+          if (!step.situation.trim()) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Tình huống · Bước ${sIdx + 1}): Chưa nhập mô tả tình huống.`,
+            });
+          }
+          if (step.image && !assets[step.image]?.blob) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Tình huống · Bước ${sIdx + 1}): thiếu tệp ảnh, vui lòng tải lại.`,
+            });
+          }
+          if (
+            !Array.isArray(step.choices) ||
+            step.choices.length < 2 ||
+            step.choices.length > 4
+          ) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Tình huống · Bước ${sIdx + 1}): Cần từ 2 đến 4 lựa chọn.`,
+            });
+          } else if (step.choices.some((c) => !c.text.trim())) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Tình huống · Bước ${sIdx + 1}): Có lựa chọn còn để trống nội dung.`,
+            });
+          }
+        });
+
+        const graph = analyzeScenarioGraph(card.steps);
+        if (graph.invalidTargets.length > 0) {
+          issues.push({
+            severity: 'error',
+            cardIndex: idx,
+            message: `${label} (Tình huống): Có lựa chọn trỏ tới bước không tồn tại.`,
+          });
+        }
+        if (graph.unreachableSteps.length > 0) {
+          const list = graph.unreachableSteps.map((n) => `Bước ${n + 1}`).join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Tình huống): ${list} không bao giờ tới được từ Bước 1.`,
+          });
+        }
+        if (graph.hasCycle) {
+          const list = graph.cycleSteps.map((n) => `Bước ${n + 1}`).join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Tình huống): Phát hiện vòng lặp ở ${list}.`,
+          });
+        }
+        if (graph.invalidCorrectCountSteps.length > 0) {
+          const list = graph.invalidCorrectCountSteps
+            .map((item) =>
+              item.correctCount === 0
+                ? `Bước ${item.stepIndex + 1} (chưa có đáp án Đúng)`
+                : `Bước ${item.stepIndex + 1} (${item.correctCount} đáp án Đúng)`,
+            )
+            .join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Tình huống): Mỗi bước nên có đúng 1 đáp án Đúng — ${list}.`,
+          });
+        }
+      }
+    }
+
+    if (card.type === 'roleplay') {
+      if (!card.title.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Đóng vai): Chưa nhập tiêu đề thẻ.`,
+        });
+      }
+      if (!card.character?.name?.trim()) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Đóng vai): Chưa nhập tên nhân vật.`,
+        });
+      }
+      if (card.character?.avatar && !assets[card.character.avatar]?.blob) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Đóng vai): thiếu ảnh đại diện nhân vật, vui lòng tải lại.`,
+        });
+      }
+      if (!Array.isArray(card.steps) || card.steps.length < 1 || card.steps.length > 5) {
+        issues.push({
+          severity: 'error',
+          cardIndex: idx,
+          message: `${label} (Đóng vai): Cần từ 1 đến 5 lượt hội thoại.`,
+        });
+      } else {
+        card.steps.forEach((step, sIdx) => {
+          if (!step.situation.trim()) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Đóng vai · Lượt ${sIdx + 1}): Chưa nhập câu nhân vật nói.`,
+            });
+          }
+          if (
+            !Array.isArray(step.choices) ||
+            step.choices.length < 2 ||
+            step.choices.length > 3
+          ) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Đóng vai · Lượt ${sIdx + 1}): Cần từ 2 đến 3 câu trả lời.`,
+            });
+          } else if (step.choices.some((c) => !c.text.trim())) {
+            issues.push({
+              severity: 'error',
+              cardIndex: idx,
+              message: `${label} (Đóng vai · Lượt ${sIdx + 1}): Có câu trả lời còn để trống nội dung.`,
+            });
+          }
+        });
+
+        const graph = analyzeScenarioGraph(card.steps);
+        if (graph.invalidTargets.length > 0) {
+          issues.push({
+            severity: 'error',
+            cardIndex: idx,
+            message: `${label} (Đóng vai): Có câu trả lời trỏ tới lượt không tồn tại.`,
+          });
+        }
+        if (graph.unreachableSteps.length > 0) {
+          const list = graph.unreachableSteps.map((n) => `Lượt ${n + 1}`).join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Đóng vai): ${list} không bao giờ tới được từ Lượt 1.`,
+          });
+        }
+        if (graph.hasCycle) {
+          const list = graph.cycleSteps.map((n) => `Lượt ${n + 1}`).join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Đóng vai): Phát hiện vòng lặp ở ${list}.`,
+          });
+        }
+        if (graph.invalidCorrectCountSteps.length > 0) {
+          const list = graph.invalidCorrectCountSteps
+            .map((item) =>
+              item.correctCount === 0
+                ? `Lượt ${item.stepIndex + 1} (chưa có đáp án Đúng)`
+                : `Lượt ${item.stepIndex + 1} (${item.correctCount} đáp án Đúng)`,
+            )
+            .join(', ');
+          issues.push({
+            severity: 'warning',
+            cardIndex: idx,
+            message: `${label} (Đóng vai): Mỗi lượt nên có đúng 1 đáp án Đúng — ${list}.`,
+          });
+        }
+      }
+    }
   }
 
   const maxLimitMB = lesson.settings?.maxPackageMB ?? 50;
@@ -476,60 +913,26 @@ export function validateLessonForExport(
   return issues;
 }
 
-export async function exportLessonScormZip(
-  lesson: LessonContent,
-  assets: Record<string, StoredAssetRecord>,
-): Promise<string> {
-  if (import.meta.env.DEV) {
-    throw new Error(
-      'Không thể xuất từ bản xem thử. Hãy mở app bằng link Vercel (bản đã build), dùng Mở dự án để nạp bài, rồi xuất lại.',
-    );
-  }
-
-  const zip = new JSZip();
-
-  // Export only visible cards into SCORM content.json
-  const exportLesson: LessonContent = {
-    ...lesson,
-    cards: lesson.cards.filter((c) => !c.hidden),
-  };
-
-  const contentJsonStr = JSON.stringify(exportLesson, null, 2);
-  const contentJsStr = `window.COURSE = ${contentJsonStr};\n`;
-
-  zip.file('content.json', contentJsonStr, {
-    createFolders: false,
-    compression: 'DEFLATE',
-  });
-  zip.file('content.js', contentJsStr, {
-    createFolders: false,
-    compression: 'DEFLATE',
-  });
-
-  // Include Player index.html and scorm-api.js from current build
-  const [indexRes, scormRes] = await Promise.all([
-    fetch('./index.html', { cache: 'no-store' }),
-    fetch('./scorm-api.js', { cache: 'no-store' }),
-  ]);
-
-  if (!indexRes.ok || !scormRes.ok) {
-    throw new Error('Không thể đọc tệp Player (index.html / scorm-api.js) để đóng gói.');
-  }
-
-  let indexHtml = await indexRes.text();
-
-  const playerFlagScript = '<script>window.__MM_PLAYER_ONLY__=true</script>';
-  if (/<head[^>]*>/i.test(indexHtml)) {
-    indexHtml = indexHtml.replace(
-      /<head([^>]*)>/i,
-      (_match, attrs: string) => `<head${attrs}>\n    ${playerFlagScript}`,
-    );
-  } else {
-    indexHtml = `${playerFlagScript}\n${indexHtml}`;
+export async function buildScormZipBlob(
+  prepared: PreparedExportBundle,
+): Promise<{ blob: Blob; fileName: string }> {
+  const scormRes = await fetch('./scorm-api.js', { cache: 'no-store' });
+  if (!scormRes.ok) {
+    throw new Error('Không thể đọc tệp scorm-api.js để đóng gói SCORM.');
   }
   const scormJs = await scormRes.text();
 
-  zip.file('index.html', indexHtml, {
+  const zip = new JSZip();
+
+  zip.file('content.json', prepared.contentJsonStr, {
+    createFolders: false,
+    compression: 'DEFLATE',
+  });
+  zip.file('content.js', prepared.contentJsStr, {
+    createFolders: false,
+    compression: 'DEFLATE',
+  });
+  zip.file('index.html', prepared.playerHtml, {
     createFolders: false,
     compression: 'DEFLATE',
   });
@@ -540,34 +943,8 @@ export async function exportLessonScormZip(
 
   const fileList = ['index.html', 'content.js', 'content.json', 'scorm-api.js'];
 
-  // Add all referenced media assets strictly from IndexedDB (fallback only for MM-KM-001 sample)
-  const referencedMedia = collectReferencedMediaPaths(exportLesson.cards);
-  for (const relPath of referencedMedia) {
-    let mediaBlob: Blob | null = assets[relPath]?.blob ?? null;
-
-    if (!mediaBlob && exportLesson.id === 'MM-KM-001') {
-      try {
-        const res = await fetch(`./${relPath}`);
-        if (res.ok) {
-          const fetched = await res.blob();
-          mediaBlob =
-            relPath.toLowerCase().endsWith('.mp4') && fetched.type !== 'video/mp4'
-              ? new Blob([fetched], { type: 'video/mp4' })
-              : fetched;
-        }
-      } catch {
-        mediaBlob = null;
-      }
-    }
-
-    if (!mediaBlob) {
-      throw new Error(`Thiếu tệp media trong IndexedDB: ${relPath}. Vui lòng tải lại.`);
-    }
-
-    if (relPath.toLowerCase().endsWith('.mp4') && mediaBlob.type !== 'video/mp4') {
-      throw new Error(`Tệp video ${relPath} không có kiểu video/mp4.`);
-    }
-
+  for (const relPath of prepared.referencedMedia) {
+    const mediaBlob = prepared.mediaBlobs[relPath];
     const isCompressedMedia = /\.(mp4|webp|jpg|jpeg|png)$/i.test(relPath);
     zip.file(relPath, mediaBlob, {
       createFolders: false,
@@ -581,7 +958,7 @@ export async function exportLessonScormZip(
     .join('\n');
 
   const manifestXml = `<?xml version="1.0" encoding="UTF-8"?>
-<manifest identifier="${escapeXml(exportLesson.id)}" version="1.0"
+<manifest identifier="${escapeXml(prepared.exportLesson.id)}" version="1.0"
   xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
   xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
   <metadata>
@@ -590,9 +967,9 @@ export async function exportLessonScormZip(
   </metadata>
   <organizations default="ORG1">
     <organization identifier="ORG1">
-      <title>${escapeXml(exportLesson.title)}</title>
+      <title>${escapeXml(prepared.exportLesson.title)}</title>
       <item identifier="ITEM1" identifierref="RES1">
-        <title>${escapeXml(exportLesson.title)}</title>
+        <title>${escapeXml(prepared.exportLesson.title)}</title>
       </item>
     </organization>
   </organizations>
@@ -609,14 +986,41 @@ ${fileTags}
     compression: 'DEFLATE',
   });
 
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
-  const fileName = `${exportLesson.id || 'course'}_SCORM12.zip`;
-  const url = URL.createObjectURL(zipBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  URL.revokeObjectURL(url);
+  const blob = await zip.generateAsync({ type: 'blob' });
+  return { blob, fileName: prepared.fileNames.scormZip };
+}
 
-  return fileName;
+export async function exportLessonScormZip(
+  lesson: LessonContent,
+  assetMetas: Record<string, MediaAssetMeta>,
+  assets: Record<string, StoredAssetRecord>,
+  lastExportHash?: string,
+): Promise<{
+  fileName: string;
+  totalBytes: number;
+  version: number;
+  exportedAt: string;
+  exportHash: string;
+  versionUnchanged: boolean;
+  versionedLesson: LessonContent;
+}> {
+  const prepared = await prepareLessonForExport(
+    lesson,
+    assetMetas,
+    assets,
+    validateLessonForExport,
+    lastExportHash,
+  );
+  const { blob, fileName } = await buildScormZipBlob(prepared);
+  triggerBlobDownload(blob, fileName);
+
+  return {
+    fileName,
+    totalBytes: blob.size,
+    version: prepared.version,
+    exportedAt: prepared.exportedAt,
+    exportHash: prepared.exportHash,
+    versionUnchanged: prepared.versionUnchanged,
+    versionedLesson: prepared.versionedLesson,
+  };
 }

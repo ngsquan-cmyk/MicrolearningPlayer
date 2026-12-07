@@ -121,21 +121,28 @@ export function EditorHome({
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-medium text-slate-700 shadow-xs">
-            Bộ nhớ:{' '}
-            <span
-              className={
-                isStoragePersisted === true
-                  ? 'font-semibold text-[#53833A]'
-                  : 'font-semibold text-amber-700'
-              }
-            >
-              {isStoragePersisted === null
-                ? 'đang kiểm tra...'
-                : isStoragePersisted
-                  ? 'đã bảo vệ'
-                  : 'chưa bảo vệ'}
-            </span>
+          <div className="max-w-sm rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base font-medium text-slate-700 shadow-xs">
+            <p>
+              Bộ nhớ:{' '}
+              <span
+                className={
+                  isStoragePersisted === true
+                    ? 'font-semibold text-[#53833A]'
+                    : 'font-semibold text-amber-700'
+                }
+              >
+                {isStoragePersisted === null
+                  ? 'đang kiểm tra...'
+                  : isStoragePersisted
+                    ? 'đã bảo vệ'
+                    : 'chưa bảo vệ'}
+              </span>
+            </p>
+            {isStoragePersisted === false && (
+              <p className="mt-1 text-xs font-normal leading-relaxed text-slate-500">
+                Mẹo: bấm Ctrl+D để thêm trang vào dấu trang hoặc cài app để trình duyệt giữ dữ liệu lâu dài.
+              </p>
+            )}
           </div>
         </div>
 
@@ -156,6 +163,14 @@ export function EditorHome({
                 proj.assetMetas,
               );
               const dateStr = new Date(proj.updatedAt).toLocaleString('vi-VN');
+              const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+              const nowMs = Date.now();
+              const hasChangesSinceFileSave =
+                !proj.lastSavedFileAt ||
+                proj.updatedAt - proj.lastSavedFileAt > 5000;
+              const backupRefTime = proj.lastSavedFileAt ?? proj.updatedAt;
+              const needsBackupReminder =
+                hasChangesSinceFileSave && nowMs - backupRefTime > ONE_DAY_MS;
 
               return (
                 <div
@@ -185,6 +200,11 @@ export function EditorHome({
                           : 'Chưa lưu'}
                       </span>
                     </p>
+                    {needsBackupReminder && (
+                      <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800">
+                        Nên bấm Lưu dự án để sao lưu
+                      </p>
+                    )}
                   </div>
 
                   <div className="mt-6 flex items-center gap-3 border-t border-slate-200 pt-4">

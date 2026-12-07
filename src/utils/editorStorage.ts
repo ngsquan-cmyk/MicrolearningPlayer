@@ -6,6 +6,8 @@ import {
   MediaAssetMeta,
 } from '../types/lesson';
 import { loadLessonContent } from './lessonLoader';
+import { normalizeLessonBloomLevels } from './bloom';
+import { normalizeLessonScenarioLevels } from './scenarioUtils';
 
 export interface EditorProject {
   projectId: string;
@@ -13,6 +15,7 @@ export interface EditorProject {
   assetMetas: Record<string, MediaAssetMeta>;
   updatedAt: number;
   lastSavedFileAt?: number;
+  lastExportHash?: string;
 }
 
 export interface StoredAssetRecord {
@@ -241,9 +244,23 @@ export async function seedDefaultProjectIfEmpty(): Promise<void> {
     for (const card of sample.cards) {
       if (card.type === 'title' && card.image) relPaths.add(card.image);
       if (card.type === 'text_image' && card.image) relPaths.add(card.image);
+      if (card.type === 'hotspot' && card.image) relPaths.add(card.image);
+      if (card.type === 'categorize') {
+        for (const item of card.items ?? []) {
+          if (item.image) relPaths.add(item.image);
+        }
+      }
       if (card.type === 'video') {
         if (card.src) relPaths.add(card.src);
         if (card.poster) relPaths.add(card.poster);
+      }
+      if (card.type === 'scenario') {
+        for (const step of card.steps) {
+          if (step.image) relPaths.add(step.image);
+        }
+      }
+      if (card.type === 'roleplay' && card.character?.avatar) {
+        relPaths.add(card.character.avatar);
       }
     }
 
@@ -309,6 +326,7 @@ export async function seedDefaultProjectIfEmpty(): Promise<void> {
 
 export interface ProjectJsonBackup extends LessonContent {
   _assetMetas?: Record<string, MediaAssetMeta>;
+  _lastExportHash?: string;
   _editorAssets?: Record<
     string,
     {
@@ -325,9 +343,23 @@ function collectAllCardMediaPaths(cards: LessonCard[]): string[] {
   for (const card of cards) {
     if (card.type === 'title' && card.image) paths.add(card.image);
     if (card.type === 'text_image' && card.image) paths.add(card.image);
+    if (card.type === 'hotspot' && card.image) paths.add(card.image);
+    if (card.type === 'categorize') {
+      for (const item of card.items ?? []) {
+        if (item.image) paths.add(item.image);
+      }
+    }
     if (card.type === 'video') {
       if (card.src) paths.add(card.src);
       if (card.poster) paths.add(card.poster);
+    }
+    if (card.type === 'scenario') {
+      for (const step of card.steps) {
+        if (step.image) paths.add(step.image);
+      }
+    }
+    if (card.type === 'roleplay' && card.character?.avatar) {
+      paths.add(card.character.avatar);
     }
   }
   return Array.from(paths);
@@ -360,6 +392,20 @@ function findMissingMediaWarnings(
         `${cardLabel} (Chữ + ảnh): thiếu tệp ảnh (${card.image}), vui lòng tải lại.`,
       );
     }
+    if (card.type === 'hotspot' && card.image && !availablePaths.has(card.image)) {
+      warnings.push(
+        `${cardLabel} (Tìm lỗi trên ảnh): thiếu tệp ảnh (${card.image}), vui lòng tải lại.`,
+      );
+    }
+    if (card.type === 'categorize') {
+      (card.items ?? []).forEach((item, iIdx) => {
+        if (item.image && !availablePaths.has(item.image)) {
+          warnings.push(
+            `${cardLabel} (Phân loại – mục #${iIdx + 1}): thiếu tệp ảnh (${item.image}), vui lòng tải lại.`,
+          );
+        }
+      });
+    }
     if (card.type === 'video') {
       if (card.src && !availablePaths.has(card.src)) {
         warnings.push(
@@ -371,6 +417,24 @@ function findMissingMediaWarnings(
           `${cardLabel} (Video): thiếu ảnh bìa (${card.poster}), vui lòng tải lại.`,
         );
       }
+    }
+    if (card.type === 'scenario') {
+      card.steps.forEach((step, sIdx) => {
+        if (step.image && !availablePaths.has(step.image)) {
+          warnings.push(
+            `${cardLabel} (Tình huống · Bước ${sIdx + 1}): thiếu tệp ảnh (${step.image}), vui lòng tải lại.`,
+          );
+        }
+      });
+    }
+    if (
+      card.type === 'roleplay' &&
+      card.character?.avatar &&
+      !availablePaths.has(card.character.avatar)
+    ) {
+      warnings.push(
+        `${cardLabel} (Đóng vai): thiếu ảnh đại diện nhân vật (${card.character.avatar}), vui lòng tải lại.`,
+      );
     }
   });
   return warnings;
@@ -385,6 +449,7 @@ export async function exportProjectZipFile(
   const payload: ProjectJsonBackup = {
     ...project.lesson,
     _assetMetas: project.assetMetas,
+    ...(project.lastExportHash ? { _lastExportHash: project.lastExportHash } : {}),
   };
 
   zip.file('project.json', JSON.stringify(payload, null, 2), {
@@ -442,8 +507,11 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-function normalizeImportedLesson(lessonFields: Partial<ProjectJsonBackup>): LessonContent {
-  return {
+function normalizeImportedLesson(lessonFields: Partial<ProjectJsonBackup>): {
+  lesson: LessonContent;
+  acceptableConvertedCount: number;
+} {
+  const baseLesson: LessonContent = {
     id: String(lessonFields.id || 'MM-NEW-001'),
     title: String(lessonFields.title || 'Bài học mới'),
     description: lessonFields.description,
@@ -455,12 +523,24 @@ function normalizeImportedLesson(lessonFields: Partial<ProjectJsonBackup>): Less
       mustWatchVideo: lessonFields.settings?.mustWatchVideo ?? true,
       maxPackageMB: lessonFields.settings?.maxPackageMB ?? 50,
       googleFormUrl: lessonFields.settings?.googleFormUrl,
+      defaultFontSize: lessonFields.settings?.defaultFontSize,
+      showOfflineNotice: lessonFields.settings?.showOfflineNotice,
     },
     theme: {
       primary: lessonFields.theme?.primary || '#C8102E',
       accent: lessonFields.theme?.accent || '#0068B8',
     },
     cards: lessonFields.cards ?? [],
+    ...(typeof lessonFields.version === 'number' && lessonFields.version >= 1
+      ? { version: Math.floor(lessonFields.version) }
+      : {}),
+    ...(lessonFields.exportedAt ? { exportedAt: lessonFields.exportedAt } : {}),
+  };
+  const bloomNormalized = normalizeLessonBloomLevels(baseLesson).lesson;
+  const scenarioNormalized = normalizeLessonScenarioLevels(bloomNormalized);
+  return {
+    lesson: scenarioNormalized.lesson,
+    acceptableConvertedCount: scenarioNormalized.acceptableConvertedCount,
   };
 }
 
@@ -495,8 +575,8 @@ export async function importProjectFile(file: File): Promise<ImportProjectResult
       throw new Error('Tệp project.json không chứa danh sách thẻ hợp lệ.');
     }
 
-    const { _editorAssets, _assetMetas, ...lessonFields } = parsed;
-    const lesson = normalizeImportedLesson(lessonFields);
+    const { _editorAssets, _assetMetas, _lastExportHash, ...lessonFields } = parsed;
+    const { lesson, acceptableConvertedCount } = normalizeImportedLesson(lessonFields);
     const projectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const assetMetas: Record<string, MediaAssetMeta> = {};
     const savedPaths = new Set<string>();
@@ -603,11 +683,19 @@ export async function importProjectFile(file: File): Promise<ImportProjectResult
     }
 
     const warnings = findMissingMediaWarnings(lesson.cards, savedPaths);
+    if (acceptableConvertedCount > 0) {
+      warnings.unshift(
+        `Có ${acceptableConvertedCount} lựa chọn 'Chấp nhận được' đã chuyển thành Sai, vui lòng kiểm tra lại.`,
+      );
+    }
     const project: EditorProject = {
       projectId,
       lesson,
       assetMetas,
       updatedAt: Date.now(),
+      ...(typeof _lastExportHash === 'string' && _lastExportHash
+        ? { lastExportHash: _lastExportHash }
+        : {}),
     };
     await saveProject(project);
     return { project, warnings };
@@ -626,8 +714,8 @@ export async function importProjectFile(file: File): Promise<ImportProjectResult
     throw new Error('Tệp .json không chứa cấu trúc bài học hợp lệ (thiếu danh sách thẻ).');
   }
 
-  const { _editorAssets, _assetMetas, ...lessonFields } = parsed;
-  const lesson = normalizeImportedLesson(lessonFields);
+  const { _editorAssets, _assetMetas, _lastExportHash, ...lessonFields } = parsed;
+  const { lesson, acceptableConvertedCount } = normalizeImportedLesson(lessonFields);
   const projectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const assetMetas: Record<string, MediaAssetMeta> = {};
   const savedPaths = new Set<string>();
@@ -660,11 +748,19 @@ export async function importProjectFile(file: File): Promise<ImportProjectResult
   }
 
   const warnings = findMissingMediaWarnings(lesson.cards, savedPaths);
+  if (acceptableConvertedCount > 0) {
+    warnings.unshift(
+      `Có ${acceptableConvertedCount} lựa chọn 'Chấp nhận được' đã chuyển thành Sai, vui lòng kiểm tra lại.`,
+    );
+  }
   const project: EditorProject = {
     projectId,
     lesson,
     assetMetas,
     updatedAt: Date.now(),
+    ...(typeof _lastExportHash === 'string' && _lastExportHash
+      ? { lastExportHash: _lastExportHash }
+      : {}),
   };
   await saveProject(project);
   return { project, warnings };

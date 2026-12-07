@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { RotateCw } from 'lucide-react';
+import { Check, RotateCw } from 'lucide-react';
 import { FlipCardData } from '../../types/lesson';
+import { RichText } from '../RichText';
 
 interface FlipCardProps {
   card: FlipCardData;
@@ -8,38 +9,48 @@ interface FlipCardProps {
 
 export function FlipCard({ card }: FlipCardProps) {
   const [flippedMap, setFlippedMap] = useState<Record<number, boolean>>({});
+  const [everFlippedMap, setEverFlippedMap] = useState<Record<number, boolean>>({});
 
   const toggleCard = (idx: number) => {
     setFlippedMap((prev) => ({
       ...prev,
       [idx]: !prev[idx],
     }));
+    setEverFlippedMap((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
   };
 
-  const flippedCount = Object.values(flippedMap).filter(Boolean).length;
+  const everFlippedCount = card.items.reduce(
+    (count, _, idx) => count + (everFlippedMap[idx] ? 1 : 0),
+    0
+  );
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <p className="mb-1 text-base font-medium text-slate-500">
-            Chạm vào từng thẻ để lật xem giải thích
-          </p>
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="min-w-0 flex-1">
           <h2
-            className="text-xl sm:text-2xl font-bold leading-snug"
+            className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
             style={{ color: 'var(--color-accent)' }}
           >
-            {card.title}
+            <RichText text={card.title} inline />
           </h2>
+          {card.instruction?.trim() && (
+            <RichText
+              text={card.instruction}
+              className="mt-1.5 text-[0.9em] text-slate-600"
+            />
+          )}
         </div>
-        <span className="text-base font-medium tabular-nums text-slate-500">
-          Đã lật {flippedCount}/{card.items.length}
+        <span className="shrink-0 text-[0.88em] font-medium tabular-nums text-slate-500">
+          Đã lật {everFlippedCount}/{card.items.length}
         </span>
       </div>
 
       <div className="grid grid-cols-1 gap-4">
         {card.items.map((item, idx) => {
           const isFlipped = Boolean(flippedMap[idx]);
+          const hasBeenFlipped = Boolean(everFlippedMap[idx]);
+          const smallLabel = item.label?.trim();
 
           return (
             <button
@@ -51,47 +62,61 @@ export function FlipCard({ card }: FlipCardProps) {
             >
               <div className={`flip-inner grid ${isFlipped ? 'is-flipped' : ''}`}>
                 {/* Front Face */}
-                <div
-                  className="flip-face [grid-area:1/1] flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:p-6 transition-colors group-hover:border-slate-300"
-                >
-                  <div className="flex-1">
-                    <p className="mb-1 text-base font-medium text-slate-500">
-                      Mặt trước · Thuật ngữ {idx + 1}
-                    </p>
-                    <p className="text-lg sm:text-xl font-bold text-slate-900">
-                      {item.front}
-                    </p>
+                <div className="flip-face relative [grid-area:1/1] flex flex-col justify-center rounded-2xl border border-slate-200 bg-slate-50 p-5 @lg:p-6 transition-colors group-hover:border-slate-300">
+                  {hasBeenFlipped && (
+                    <span
+                      className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-[#53833A]"
+                      aria-hidden="true"
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[2.75]" />
+                    </span>
+                  )}
+                  <div className={hasBeenFlipped ? 'min-w-0 pr-7' : 'min-w-0'}>
+                    {smallLabel && (
+                      <p className="mb-1 text-[0.8em] font-medium text-slate-500">
+                        {smallLabel}
+                      </p>
+                    )}
+                    <RichText
+                      text={item.front}
+                      className="text-[1.08em] font-bold leading-snug text-slate-900"
+                    />
                   </div>
-                  <span
-                    className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700"
-                    aria-hidden="true"
-                  >
-                    <RotateCw className="h-5 w-5" />
-                  </span>
+                  {!hasBeenFlipped && (
+                    <span className="mt-3 inline-flex items-center gap-1.5 text-[0.82em] font-medium text-slate-500">
+                      <span aria-hidden="true">👆</span>
+                      <span>Chạm để xem</span>
+                      <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  )}
                 </div>
 
                 {/* Back Face */}
                 <div
-                  className="flip-face flip-face-back [grid-area:1/1] flex items-center justify-between gap-4 rounded-2xl border p-5 sm:p-6 text-white"
+                  className="flip-face flip-face-back relative [grid-area:1/1] flex flex-col justify-center rounded-2xl border p-5 @lg:p-6 text-white"
                   style={{
                     backgroundColor: 'var(--color-accent)',
                     borderColor: 'var(--color-accent)',
                   }}
                 >
-                  <div className="flex-1">
-                    <p className="mb-1 text-base font-medium text-blue-100">
-                      Mặt sau · {item.front}
-                    </p>
-                    <p className="text-base sm:text-lg leading-relaxed text-white">
-                      {item.back}
-                    </p>
-                  </div>
                   <span
-                    className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-white/15 text-white"
+                    className="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-white/20 text-white"
                     aria-hidden="true"
                   >
-                    <RotateCw className="h-5 w-5" />
+                    <Check className="h-3.5 w-3.5 stroke-[2.75]" />
                   </span>
+                  <div className="min-w-0 pr-7">
+                    {smallLabel && (
+                      <p className="mb-1 text-[0.8em] font-medium text-blue-100">
+                        {smallLabel}
+                      </p>
+                    )}
+                    <RichText
+                      text={item.back}
+                      onDark
+                      className="text-[1em] leading-relaxed text-white"
+                    />
+                  </div>
                 </div>
               </div>
             </button>

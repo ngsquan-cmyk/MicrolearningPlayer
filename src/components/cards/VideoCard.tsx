@@ -9,7 +9,9 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { VideoCardData, VideoProgressState } from '../../types/lesson';
+import { CardHeader } from './CardHeader';
 import { useResolvedMediaUrl } from '../../context/MediaContext';
+import { RichText } from '../RichText';
 
 interface VideoCardProps {
   card: VideoCardData;
@@ -307,37 +309,31 @@ export function VideoCard({
   const showControls = !isPlaying || isScrubbing || controlsVisible;
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 sm:p-8 shadow-sm">
-      <div className="mb-4">
-        <div className="mb-1 flex flex-wrap items-center gap-2 text-base font-medium text-slate-500">
-          <span>Video hướng dẫn</span>
-          {mustWatch && (
-            <>
-              <span aria-hidden="true">·</span>
-              {isCompleted ? (
-                <span
-                  className="inline-flex items-center gap-1.5 font-semibold"
-                  style={{ color: 'var(--color-success)' }}
-                >
-                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                  Đã xem hết
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-slate-700">
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  Bắt buộc xem hết
-                </span>
-              )}
-            </>
-          )}
-        </div>
-        <h2
-          className="text-xl sm:text-2xl font-bold leading-snug"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          {card.title}
-        </h2>
-      </div>
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 @lg:p-8 shadow-sm">
+      <CardHeader
+        title={card.title}
+        inlineTitle
+        className="mb-4"
+        titleClassName="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
+        topLeft={
+          mustWatch ? (
+            isCompleted ? (
+              <span
+                className="inline-flex items-center gap-1.5 font-semibold"
+                style={{ color: 'var(--color-success)' }}
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                Đã xem hết
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-slate-600">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                Bắt buộc xem hết
+              </span>
+            )
+          ) : undefined
+        }
+      />
 
       <div
         ref={containerRef}
@@ -384,7 +380,7 @@ export function VideoCard({
             className="absolute inset-0 z-20 flex items-center justify-center bg-black/20 transition-colors hover:bg-black/30 focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
           >
             <span
-              className="flex h-[56px] w-[56px] sm:h-[60px] sm:w-[60px] items-center justify-center rounded-full text-white shadow-lg transition-transform active:scale-95"
+              className="flex h-[56px] w-[56px] @lg:h-[60px] @lg:w-[60px] items-center justify-center rounded-full text-white shadow-lg transition-transform active:scale-95"
               style={{ backgroundColor: 'var(--color-primary)' }}
             >
               <Play
@@ -398,13 +394,13 @@ export function VideoCard({
         {/* Overlay single-row control bar at bottom of video */}
         {!videoError && (
           <div
-            className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-5 pb-0.5 px-1 sm:px-2 text-white transition-opacity duration-200 ${
+            className={`absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-5 pb-0.5 px-1 @lg:px-2 text-white transition-opacity duration-200 ${
               showControls
                 ? 'opacity-100 pointer-events-auto'
                 : 'opacity-0 pointer-events-none'
             }`}
           >
-            <div className="flex items-center gap-0.5 sm:gap-1">
+            <div className="flex items-center gap-0.5 @lg:gap-1">
               <button
                 type="button"
                 onClick={() => {
@@ -505,7 +501,7 @@ export function VideoCard({
       {seekWarning && (
         <p
           role="status"
-          className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-medium"
+          className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[0.94em] font-medium"
           style={{ color: 'var(--color-primary)' }}
         >
           Không thể tua vượt quá đoạn đã xem. Vui lòng xem hết video để đi tiếp.

@@ -3,6 +3,8 @@ import { ArrowRight, BookOpen } from 'lucide-react';
 import { TitleCardData } from '../../types/lesson';
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { ImageLightbox } from './ImageLightbox';
+import { RichText } from '../RichText';
+import { stripRichTextMarkers } from '../../utils/richText';
 
 interface TitleCardProps {
   card: TitleCardData;
@@ -24,17 +26,17 @@ export function TitleCard({ card, lessonTitle, onStart }: TitleCardProps) {
 
   return (
     <div className="flex h-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="relative flex-1 min-h-[260px] sm:min-h-[320px] bg-slate-900 overflow-hidden">
+      <div className="relative flex-1 min-h-[260px] @lg:min-h-[320px] bg-slate-900 overflow-hidden">
         {hasValidImage && imageSrc ? (
           <button
             type="button"
             onClick={() => setIsZoomOpen(true)}
-            aria-label={`Phóng to ảnh: ${card.title || lessonTitle}`}
+            aria-label={`Phóng to ảnh: ${stripRichTextMarkers(card.title || lessonTitle)}`}
             className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-white"
           >
             <img
               src={imageSrc}
-              alt={card.title || lessonTitle}
+              alt={stripRichTextMarkers(card.title || lessonTitle)}
               referrerPolicy="no-referrer"
               onError={() => setImageError(true)}
               className="h-full w-full object-cover"
@@ -51,35 +53,37 @@ export function TitleCard({ card, lessonTitle, onStart }: TitleCardProps) {
           aria-hidden="true"
         />
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-6 sm:p-8 text-white">
-          <p className="mb-2 text-base font-medium text-slate-200">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-5 @lg:p-8 text-white">
+          <p className="mb-2 text-[0.88em] font-medium text-slate-200">
             Bài học
           </p>
-          <h1 className="text-2xl sm:text-3xl font-bold leading-tight tracking-tight text-white">
-            {card.title}
+          <h1 className="text-[1.42em] @lg:text-[1.68em] font-bold leading-tight tracking-tight text-white">
+            <RichText text={card.title} inline />
           </h1>
           {card.subtitle && (
-            <p className="mt-3 text-base sm:text-lg leading-relaxed text-slate-200">
-              {card.subtitle}
-            </p>
+            <RichText
+              text={card.subtitle}
+              onDark
+              className="mt-3 text-[1em] leading-relaxed text-slate-200"
+            />
           )}
         </div>
       </div>
 
       {hasValidImage && (
-        <p className="border-t border-slate-100 bg-slate-50 px-4 py-1 text-center text-sm text-slate-500">
+        <p className="border-t border-slate-100 bg-slate-50 px-4 py-1 text-center text-[0.82em] text-slate-500">
           Chạm để phóng to
         </p>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-t border-slate-200 bg-white p-6">
-        <p className="text-base text-slate-600">
+      <div className="flex flex-col @lg:flex-row @lg:items-center @lg:justify-between gap-4 border-t border-slate-200 bg-white p-5 @lg:p-6">
+        <p className="text-[0.94em] text-slate-600">
           Vuốt sang trái hoặc bấm nút để bắt đầu bài học.
         </p>
         <button
           type="button"
           onClick={onStart}
-          className="inline-flex min-h-[48px] min-w-[44px] items-center justify-center gap-2 rounded-xl px-6 py-3 text-base font-semibold text-white transition-transform active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex min-h-[48px] min-w-[44px] items-center justify-center gap-2 rounded-xl px-6 py-3 text-[0.95em] font-semibold text-white transition-transform active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
           style={{ backgroundColor: 'var(--color-primary)' }}
         >
           <span>Bắt đầu học</span>

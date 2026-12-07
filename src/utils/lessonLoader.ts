@@ -4,6 +4,12 @@ import {
   McqCardData,
   McqMultiCardData,
 } from '../types/lesson';
+import { getValidChoiceOrder } from './scenarioUtils';
+import {
+  isValidOrderingPermutation,
+  shuffleNonIdentityOrder,
+} from './orderingUtils';
+import { filterVisibleCategorizeCard } from './categorizeUtils';
 
 function shuffleArrayWithIndices(length: number): number[] {
   const indices = Array.from({ length }, (_, idx) => idx);
@@ -29,11 +35,15 @@ export function applyOptionOrderToMcq(
   }
 
   const orderedOptions = order.map((origIdx) => card.options[origIdx]);
+  const orderedFeedback = Array.isArray(card.optionFeedback)
+    ? order.map((origIdx) => card.optionFeedback?.[origIdx] ?? '')
+    : undefined;
   const newAnswerIndex = order.indexOf(card.answer);
 
   return {
     ...card,
     options: orderedOptions,
+    ...(orderedFeedback ? { optionFeedback: orderedFeedback } : {}),
     answer: newAnswerIndex >= 0 ? newAnswerIndex : 0,
     optionOrder: [...order],
   };
@@ -70,10 +80,21 @@ export function applyOptionOrderToMcqMulti(
 export function prepareLessonCards(
   lesson: LessonContent,
   savedOrders?: Record<number, number[]>,
-  options?: { includeHidden?: boolean },
-): { cards: LessonCard[]; mcqOrders: Record<number, number[]> } {
+  options?: {
+    includeHidden?: boolean;
+    savedScenarioOrders?: Record<number, number[][]>;
+    savedOrderingOrders?: Record<number, number[]>;
+  },
+): {
+  cards: LessonCard[];
+  mcqOrders: Record<number, number[]>;
+  scenarioOrders: Record<number, number[][]>;
+  orderingOrders: Record<number, number[]>;
+} {
   const globalShuffle = Boolean(lesson.settings?.shuffle);
   const mcqOrders: Record<number, number[]> = {};
+  const scenarioOrders: Record<number, number[][]> = {};
+  const orderingOrders: Record<number, number[]> = {};
   const visibleCards = options?.includeHidden
     ? lesson.cards
     : lesson.cards.filter((c) => !c.hidden);
@@ -139,10 +160,52 @@ export function prepareLessonCards(
       return applyOptionOrderToMcqMulti(card, permutation);
     }
 
+    if (card.type === 'scenario' || card.type === 'roleplay') {
+      const savedCardOrders = options?.savedScenarioOrders?.[cardIndex];
+      const shouldShuffle =
+        card.shuffle !== undefined ? card.shuffle : globalShuffle;
+
+      const cardStepOrders: number[][] = [];
+      const nextSteps = (card.steps ?? []).map((step, stepIdx) => {
+        const count = step.choices.length;
+        const savedStepOrder = savedCardOrders?.[stepIdx];
+        let order: number[];
+        if (
+          Array.isArray(savedStepOrder) &&
+          savedStepOrder.length === count
+        ) {
+          order = getValidChoiceOrder(count, savedStepOrder);
+        } else if (shouldShuffle && count >= 2) {
+          order = shuffleArrayWithIndices(count);
+        } else {
+          order = Array.from({ length: count }, (_, i) => i);
+        }
+        cardStepOrders.push(order);
+        return { ...step, choiceOrder: order };
+      });
+
+      scenarioOrders[cardIndex] = cardStepOrders;
+      return { ...card, steps: nextSteps } as LessonCard;
+    }
+
+    if (card.type === 'ordering') {
+      const count = card.items.length;
+      const saved = options?.savedOrderingOrders?.[cardIndex];
+      const order = isValidOrderingPermutation(count, saved)
+        ? [...saved]
+        : shuffleNonIdentityOrder(count);
+      orderingOrders[cardIndex] = order;
+      return { ...card, itemOrder: order };
+    }
+
+    if (card.type === 'categorize') {
+      return filterVisibleCategorizeCard(card);
+    }
+
     return card;
   });
 
-  return { cards, mcqOrders };
+  return { cards, mcqOrders, scenarioOrders, orderingOrders };
 }
 
 function validateLessonContent(data: unknown): LessonContent {

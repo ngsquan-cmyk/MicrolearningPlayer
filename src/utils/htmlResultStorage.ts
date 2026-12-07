@@ -2,6 +2,7 @@ import {
   HtmlAttemptRecord,
   HtmlLearnerInfo,
   HtmlProgressRecord,
+  OpenQuestionAnswerState,
 } from '../types/lesson';
 
 // 32-character uppercase + digits alphabet excluding ambiguous O, 0, I, 1
@@ -55,6 +56,7 @@ export const GOOGLE_FORM_PLACEHOLDERS = [
   'KETQUA',
   'NGAY',
   'MA',
+  'TRALOI',
 ] as const;
 
 const KNOWN_PLACEHOLDER_SET = new Set<string>(GOOGLE_FORM_PLACEHOLDERS);
@@ -213,6 +215,37 @@ export function formatTimeHm(date: Date): string {
   return `${hh}:${mm}`;
 }
 
+export function formatOpenAnswersForForm(
+  openAnswers?: Record<number, OpenQuestionAnswerState>,
+  maxChars = 500,
+): string {
+  if (!openAnswers) return '';
+  const entries = Object.entries(openAnswers)
+    .map(([k, v]) => ({ idx: Number(k), state: v }))
+    .filter(
+      (item) =>
+        Number.isInteger(item.idx) &&
+        item.state?.submitted &&
+        Boolean(item.state.response?.trim()),
+    )
+    .sort((a, b) => a.idx - b.idx);
+
+  if (entries.length === 0) return '';
+
+  const joined =
+    entries.length === 1
+      ? entries[0].state.response.trim().replace(/\r?\n+/g, ' / ')
+      : entries
+          .map(
+            (item, i) =>
+              `[Câu ${i + 1}] ${item.state.response.trim().replace(/\r?\n+/g, ' / ')}`,
+          )
+          .join(' | ');
+
+  if (joined.length <= maxChars) return joined;
+  return `${joined.slice(0, Math.max(0, maxChars - 1))}…`;
+}
+
 export function buildFilledGoogleFormUrl(
   templateUrl: string,
   attempt: HtmlAttemptRecord,
@@ -227,6 +260,9 @@ export function buildFilledGoogleFormUrl(
     '{{KETQUA}}': encodeURIComponent(attempt.passed ? 'Đạt' : 'Chưa đạt'),
     '{{NGAY}}': encodeURIComponent(attempt.completedAtIso),
     '{{MA}}': encodeURIComponent(attempt.verificationCode),
+    '{{TRALOI}}': encodeURIComponent(
+      formatOpenAnswersForForm(attempt.openAnswers, 500),
+    ),
   };
 
   let url = normalizeGoogleFormUrl(templateUrl).replace(/ /g, '%20');

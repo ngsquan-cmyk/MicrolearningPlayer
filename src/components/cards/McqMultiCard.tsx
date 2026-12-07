@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Check, CheckCircle2, XCircle } from 'lucide-react';
 import { McqAnswerState, McqMultiCardData } from '../../types/lesson';
+import { RichText } from '../RichText';
+import { stripRichTextMarkers } from '../../utils/richText';
+import { CardHeader } from './CardHeader';
 
 interface McqMultiCardProps {
   card: McqMultiCardData;
@@ -53,40 +56,23 @@ export function McqMultiCard({
   };
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-      <div className="mb-5">
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-slate-500">
-          <span>{isTrueFalse ? 'Câu hỏi Đúng / Sai' : 'Chọn nhiều đáp án'}</span>
-          {card.bloom && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>Mức độ: {card.bloom}</span>
-            </>
-          )}
-          {card.points !== undefined && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{card.points} điểm</span>
-            </>
-          )}
-        </div>
-        <h2
-          className="text-xl sm:text-2xl font-bold leading-snug"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          {card.question}
-        </h2>
-        {!isTrueFalse && !isAnswered && (
-          <p className="mt-2 text-base text-slate-600">
-            Chọn tất cả đáp án đúng rồi bấm Kiểm tra.
-          </p>
-        )}
-      </div>
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+      <CardHeader
+        title={card.question}
+        points={card.points ?? 1}
+        instruction={
+          !isTrueFalse && !isAnswered ? (
+            <p className="mt-2 text-[0.9em] text-slate-600">
+              Chọn tất cả đáp án đúng rồi bấm Kiểm tra đáp án.
+            </p>
+          ) : undefined
+        }
+      />
 
       <div
-        className={`flex flex-col gap-3 ${isTrueFalse ? 'sm:flex-row' : ''}`}
+        className={`flex flex-col gap-3 ${isTrueFalse ? '@lg:flex-row' : ''}`}
         role="group"
-        aria-label={card.question}
+        aria-label={stripRichTextMarkers(card.question)}
       >
         {card.options.map((optionText, idx) => {
           const isSelected = activeSelection.includes(idx);
@@ -131,7 +117,7 @@ export function McqMultiCard({
               }`}
             >
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-base font-bold ${badgeClasses}`}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-[0.94em] font-bold ${badgeClasses}`}
                 style={
                   isAnswered && isOptionCorrect
                     ? { backgroundColor: 'var(--color-success)' }
@@ -149,8 +135,8 @@ export function McqMultiCard({
                 )}
               </span>
 
-              <span className="flex-1 text-base sm:text-lg leading-snug font-medium">
-                {optionText}
+              <span className="min-w-0 flex-1 text-[1em] leading-snug font-medium">
+                <RichText text={optionText} inline />
               </span>
 
               {isAnswered && isOptionCorrect && (
@@ -177,7 +163,7 @@ export function McqMultiCard({
           type="button"
           onClick={handleConfirmMulti}
           disabled={draftSelected.length === 0}
-          className={`mt-5 inline-flex min-h-[48px] w-full items-center justify-center rounded-xl px-5 py-3 text-base font-semibold text-white transition-transform ${
+          className={`mt-5 inline-flex min-h-[48px] w-full items-center justify-center rounded-xl px-5 py-3 text-[0.96em] font-semibold text-white transition-transform ${
             draftSelected.length === 0
               ? 'opacity-50 cursor-not-allowed'
               : 'active:scale-[0.99] cursor-pointer'
@@ -191,7 +177,7 @@ export function McqMultiCard({
       {isAnswered && (
         <div
           role="status"
-          className={`mt-5 rounded-xl border p-4 sm:p-5 ${
+          className={`mt-5 rounded-xl border p-4 @lg:p-5 ${
             isCorrect ? 'bg-emerald-50/70' : 'bg-red-50/70'
           }`}
           style={{
@@ -213,7 +199,7 @@ export function McqMultiCard({
               />
             )}
             <p
-              className="text-lg font-bold"
+              className="text-[1.06em] font-bold"
               style={{
                 color: isCorrect ? 'var(--color-success)' : 'var(--color-primary)',
               }}
@@ -222,9 +208,10 @@ export function McqMultiCard({
             </p>
           </div>
           {card.explain && (
-            <p className="mt-2 text-base leading-relaxed text-slate-800">
-              {card.explain}
-            </p>
+            <RichText
+              text={card.explain}
+              className="mt-2 text-[0.96em] leading-relaxed text-slate-800"
+            />
           )}
         </div>
       )}

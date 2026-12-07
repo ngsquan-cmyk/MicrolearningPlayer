@@ -1,5 +1,8 @@
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { McqAnswerState, McqCardData } from '../../types/lesson';
+import { RichText } from '../RichText';
+import { stripRichTextMarkers } from '../../utils/richText';
+import { CardHeader } from './CardHeader';
 
 interface McqCardProps {
   card: McqCardData;
@@ -14,32 +17,14 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
   const isCorrect = answerState?.isCorrect ?? false;
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
-      <div className="mb-5">
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-base font-medium text-slate-500">
-          <span>Câu hỏi trắc nghiệm</span>
-          {card.bloom && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>Mức độ: {card.bloom}</span>
-            </>
-          )}
-          {card.points !== undefined && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{card.points} điểm</span>
-            </>
-          )}
-        </div>
-        <h2
-          className="text-xl sm:text-2xl font-bold leading-snug"
-          style={{ color: 'var(--color-accent)' }}
-        >
-          {card.question}
-        </h2>
-      </div>
+    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+      <CardHeader title={card.question} points={card.points ?? 1} />
 
-      <div className="flex flex-col gap-3" role="radiogroup" aria-label={card.question}>
+      <div
+        className="flex flex-col gap-3"
+        role="radiogroup"
+        aria-label={stripRichTextMarkers(card.question)}
+      >
         {card.options.map((optionText, idx) => {
           const isSelected = answerState?.selectedIndex === idx;
           const isOptionCorrect = idx === card.answer;
@@ -77,7 +62,7 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
               }`}
             >
               <span
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-base font-bold ${labelBadgeClasses}`}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-[0.94em] font-bold ${labelBadgeClasses}`}
                 style={
                   isAnswered && isOptionCorrect
                     ? { backgroundColor: 'var(--color-success)' }
@@ -89,8 +74,8 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
                 {OPTION_LABELS[idx] ?? idx + 1}
               </span>
 
-              <span className="flex-1 text-base sm:text-lg leading-snug font-medium">
-                {optionText}
+              <span className="min-w-0 flex-1 text-[1em] leading-snug font-medium">
+                <RichText text={optionText} inline />
               </span>
 
               {isAnswered && isOptionCorrect && (
@@ -115,7 +100,7 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
       {isAnswered && (
         <div
           role="status"
-          className={`mt-5 rounded-xl border p-4 sm:p-5 ${
+          className={`mt-5 rounded-xl border p-4 @lg:p-5 ${
             isCorrect ? 'bg-emerald-50/70' : 'bg-red-50/70'
           }`}
           style={{
@@ -137,7 +122,7 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
               />
             )}
             <p
-              className="text-lg font-bold"
+              className="text-[1.06em] font-bold"
               style={{
                 color: isCorrect ? 'var(--color-success)' : 'var(--color-primary)',
               }}
@@ -145,11 +130,18 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
               {isCorrect ? 'Chính xác!' : 'Chưa chính xác'}
             </p>
           </div>
-          {card.explain && (
-            <p className="mt-2 text-base leading-relaxed text-slate-800">
-              {card.explain}
-            </p>
-          )}
+          {(() => {
+            const perOption = card.optionFeedback?.[answerState.selectedIndex];
+            const feedbackText =
+              perOption && perOption.trim() ? perOption : card.explain;
+            if (!feedbackText) return null;
+            return (
+              <RichText
+                text={feedbackText}
+                className="mt-2 text-[0.96em] leading-relaxed text-slate-800"
+              />
+            );
+          })()}
         </div>
       )}
     </article>

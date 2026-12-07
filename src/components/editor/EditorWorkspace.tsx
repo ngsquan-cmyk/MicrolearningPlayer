@@ -3,8 +3,11 @@ import Sortable from 'sortablejs';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
+  ChevronDown,
   Copy,
   Download,
   Eye,
@@ -14,6 +17,7 @@ import {
   GripVertical,
   Maximize2,
   Monitor,
+  MoreVertical,
   PackageCheck,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,10 +29,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CategorizeAnswerState,
+  HotspotAnswerState,
   LessonCard,
   LessonContent,
   McqAnswerState,
   MediaAssetMeta,
+  NumericAnswerState,
+  OpenQuestionAnswerState,
+  OrderingAnswerState,
+  ScenarioAnswerState,
   VideoProgressState,
 } from '../../types/lesson';
 import {
@@ -41,6 +51,12 @@ import {
 } from '../../utils/editorStorage';
 import { prepareLessonCards } from '../../utils/lessonLoader';
 import { formatFileSize } from '../../utils/mediaProcessor';
+import { formatOrderingPoints } from '../../utils/orderingUtils';
+import {
+  evaluateCategorizeAnswer,
+  filterVisibleCategorizeCard,
+} from '../../utils/categorizeUtils';
+import { evaluateNumericAnswer } from '../../utils/numericUtils';
 import {
   ExportValidationIssue,
   calculateTotalPackageBytes,
@@ -49,8 +65,24 @@ import {
 } from '../../utils/scormExporter';
 import {
   estimateOfflineHtmlBytes,
+  exportLessonBothZip,
   exportLessonOfflineHtml,
 } from '../../utils/htmlExporter';
+import {
+  buildExportFileNames,
+  resolveExportVersionInfo,
+} from '../../utils/exportPreparation';
+import { resolveCardBodyFontSizePx } from '../../utils/fontSize';
+import { stripRichTextMarkers } from '../../utils/richText';
+import {
+  findUnknownBloomIssues,
+  normalizeLessonBloomLevels,
+} from '../../utils/bloom';
+import { normalizeLessonScenarioLevels } from '../../utils/scenarioUtils';
+import {
+  evaluateOrderingAnswer,
+  shuffleNonIdentityOrder,
+} from '../../utils/orderingUtils';
 import { MediaResolverProvider } from '../../context/MediaContext';
 import { TitleCard } from '../cards/TitleCard';
 import { TextImageCard } from '../cards/TextImageCard';
@@ -60,6 +92,13 @@ import { StepsCard } from '../cards/StepsCard';
 import { VideoCard } from '../cards/VideoCard';
 import { McqCard } from '../cards/McqCard';
 import { McqMultiCard } from '../cards/McqMultiCard';
+import { OpenQuestionCard } from '../cards/OpenQuestionCard';
+import { OrderingCard } from '../cards/OrderingCard';
+import { HotspotCard } from '../cards/HotspotCard';
+import { CategorizeCard } from '../cards/CategorizeCard';
+import { NumericCard } from '../cards/NumericCard';
+import { ScenarioCard } from '../cards/ScenarioCard';
+import { RoleplayCard } from '../cards/RoleplayCard';
 import { SummaryCard } from '../cards/SummaryCard';
 import { Player } from '../Player';
 import { CardInspector } from './CardInspector';
@@ -93,6 +132,20 @@ function getCardTypeLabel(card: LessonCard): string {
       return 'Trắc nghiệm';
     case 'mcq_multi':
       return card.variant === 'true_false' ? 'Đúng / Sai' : 'Nhiều đáp án';
+    case 'open_question':
+      return 'Câu hỏi mở';
+    case 'ordering':
+      return 'Sắp xếp thứ tự';
+    case 'hotspot':
+      return 'Tìm lỗi trên ảnh';
+    case 'categorize':
+      return 'Phân loại';
+    case 'numeric':
+      return 'Tính nhanh';
+    case 'scenario':
+      return 'Tình huống';
+    case 'roleplay':
+      return 'Đóng vai';
     case 'summary':
       return 'Tổng kết';
   }
@@ -106,16 +159,50 @@ function getCardPreviewTitle(card: LessonCard): string {
     case 'flip':
     case 'steps':
     case 'video':
-      return card.title?.trim() || '(Chưa có tiêu đề)';
+    case 'hotspot':
+    case 'scenario':
+    case 'roleplay':
+      return stripRichTextMarkers(card.title ?? '') || '(Chưa có tiêu đề)';
     case 'mcq':
     case 'mcq_multi':
-      return card.question?.trim() || '(Chưa có câu hỏi)';
+    case 'open_question':
+    case 'ordering':
+    case 'categorize':
+    case 'numeric':
+      return stripRichTextMarkers(card.question ?? '') || '(Chưa có câu hỏi)';
     case 'summary':
       return 'Tổng kết bài học';
   }
 }
 
+function getCardPreviewMetaLine(card: LessonCard): string {
+  const parts: string[] = [getCardTypeLabel(card)];
+  if (
+    card.type === 'mcq' ||
+    card.type === 'mcq_multi' ||
+    card.type === 'ordering' ||
+    card.type === 'hotspot' ||
+    card.type === 'categorize' ||
+    card.type === 'numeric' ||
+    card.type === 'scenario' ||
+    card.type === 'roleplay'
+  ) {
+    if (card.bloom?.trim()) {
+      parts.push(card.bloom.trim());
+    }
+    parts.push(`${formatOrderingPoints(card.points ?? 1)} điểm`);
+  } else if (card.type === 'open_question') {
+    if (card.bloom?.trim()) {
+      parts.push(card.bloom.trim());
+    }
+    parts.push('Không tính điểm');
+  }
+  return parts.join(' · ');
+}
+
 const MAX_HISTORY_STEPS = 50;
+// Typical usable card viewport height inside Player on a 375px mobile screen (between header and footer)
+const MOBILE_PREVIEW_VIEWPORT_HEIGHT = 560;
 
 interface EditorHistoryEntry {
   lesson: LessonContent;
@@ -129,12 +216,28 @@ export function EditorWorkspace({
   onProjectSaved,
   onSwitchProject,
 }: EditorWorkspaceProps) {
-  const [lesson, setLesson] = useState<LessonContent>(project.lesson);
+  const splitInitialWarnings = (warnings: string[]) => {
+    const migration = warnings.find((w) =>
+      w.includes("lựa chọn 'Chấp nhận được' đã chuyển thành Sai"),
+    );
+    const media = warnings.filter(
+      (w) => !w.includes("lựa chọn 'Chấp nhận được' đã chuyển thành Sai"),
+    );
+    return { migration: migration ?? null, media };
+  };
+
+  const [lesson, setLesson] = useState<LessonContent>(() => {
+    const bloomed = normalizeLessonBloomLevels(project.lesson).lesson;
+    return normalizeLessonScenarioLevels(bloomed).lesson;
+  });
   const [assetMetas, setAssetMetas] = useState<Record<string, MediaAssetMeta>>(
     project.assetMetas,
   );
   const [lastSavedFileAt, setLastSavedFileAt] = useState<number | undefined>(
     project.lastSavedFileAt,
+  );
+  const [lastExportHash, setLastExportHash] = useState<string | undefined>(
+    project.lastExportHash,
   );
   const [assets, setAssets] = useState<Record<string, StoredAssetRecord>>({});
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
@@ -144,17 +247,35 @@ export function EditorWorkspace({
   const [rightTab, setRightTab] = useState<'card' | 'settings'>('card');
   const [previewFrame, setPreviewFrame] = useState<'mobile' | 'desktop'>('mobile');
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [previewUnlockAll, setPreviewUnlockAll] = useState(false);
+  const [fullscreenDevice, setFullscreenDevice] = useState<'desktop' | 'mobile'>('desktop');
 
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
   const [isVideoGuideOpen, setIsVideoGuideOpen] = useState(false);
   const [validationIssues, setValidationIssues] = useState<
     ExportValidationIssue[] | null
   >(null);
-  const [importWarnings, setImportWarnings] = useState<string[]>(initialWarnings);
-  const [pendingExportType, setPendingExportType] = useState<'scorm' | 'html'>('scorm');
+  const [importWarnings, setImportWarnings] = useState<string[]>(
+    () => splitInitialWarnings(initialWarnings).media,
+  );
+  const [scenarioMigrationNotice, setScenarioMigrationNotice] = useState<
+    string | null
+  >(() => {
+    const fromImport = splitInitialWarnings(initialWarnings).migration;
+    if (fromImport) return fromImport;
+    const count = normalizeLessonScenarioLevels(project.lesson)
+      .acceptableConvertedCount;
+    return count > 0
+      ? `Có ${count} lựa chọn 'Chấp nhận được' đã chuyển thành Sai, vui lòng kiểm tra lại.`
+      : null;
+  });
+  const [pendingExportType, setPendingExportType] = useState<
+    'scorm' | 'html' | 'both'
+  >('scorm');
   const [isHtmlExportModalOpen, setIsHtmlExportModalOpen] = useState(false);
   const [isExportingScorm, setIsExportingScorm] = useState(false);
   const [isExportingHtml, setIsExportingHtml] = useState(false);
+  const [isExportingBoth, setIsExportingBoth] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -168,9 +289,38 @@ export function EditorWorkspace({
   const [previewVideoProgress, setPreviewVideoProgress] = useState<
     VideoProgressState | undefined
   >(undefined);
+  const [previewOpenAnswer, setPreviewOpenAnswer] = useState<
+    OpenQuestionAnswerState | undefined
+  >(undefined);
+  const [previewScenarioAnswer, setPreviewScenarioAnswer] = useState<
+    ScenarioAnswerState | undefined
+  >(undefined);
+  const [previewOrderingAnswer, setPreviewOrderingAnswer] = useState<
+    OrderingAnswerState | undefined
+  >(undefined);
+  const [previewHotspotAnswer, setPreviewHotspotAnswer] = useState<
+    HotspotAnswerState | undefined
+  >(undefined);
+  const [previewCategorizeAnswer, setPreviewCategorizeAnswer] = useState<
+    CategorizeAnswerState | undefined
+  >(undefined);
+  const [previewNumericAnswer, setPreviewNumericAnswer] = useState<
+    NumericAnswerState | undefined
+  >(undefined);
+  const [previewOrderingSeed, setPreviewOrderingSeed] = useState(0);
   const [previewShowSummaryReview, setPreviewShowSummaryReview] = useState(false);
 
   const listRef = useRef<HTMLDivElement | null>(null);
+  const previewCardRef = useRef<HTMLDivElement | null>(null);
+  const [isMobileCardTooLong, setIsMobileCardTooLong] = useState(false);
+  const [flashingCardIndex, setFlashingCardIndex] = useState<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
+  const [openCardMenuIndex, setOpenCardMenuIndex] = useState<number | null>(null);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [moveTargetModal, setMoveTargetModal] = useState<{
+    fromIndex: number;
+    afterCardNumber: number;
+  } | null>(null);
   const objectUrlsRef = useRef<Record<string, string>>({});
   const importJsonInputRef = useRef<HTMLInputElement | null>(null);
   const isDirtyRef = useRef(false);
@@ -188,22 +338,56 @@ export function EditorWorkspace({
   });
   const [historyCounts, setHistoryCounts] = useState({ past: 0, future: 0 });
 
-  // Sync state when switching project
+  // Sync state when switching project (auto-migrate legacy Bloom and legacy scenario/roleplay levels)
   useEffect(() => {
-    setLesson(project.lesson);
-    lessonRef.current = project.lesson;
+    const bloomNorm = normalizeLessonBloomLevels(project.lesson);
+    const scenarioNorm = normalizeLessonScenarioLevels(bloomNorm.lesson);
+    const finalLesson = scenarioNorm.lesson;
+    const { migration: importMigration, media: mediaWarnings } =
+      splitInitialWarnings(initialWarnings);
+
+    setLesson(finalLesson);
+    lessonRef.current = finalLesson;
     setAssetMetas(project.assetMetas);
     setLastSavedFileAt(project.lastSavedFileAt);
+    setLastExportHash(project.lastExportHash);
     setSelectedIndex(0);
     selectedIndexRef.current = 0;
     setSaveStatus('saved');
-    setImportWarnings(initialWarnings);
+    setImportWarnings(mediaWarnings);
+    if (scenarioNorm.acceptableConvertedCount > 0) {
+      setScenarioMigrationNotice(
+        `Có ${scenarioNorm.acceptableConvertedCount} lựa chọn 'Chấp nhận được' đã chuyển thành Sai, vui lòng kiểm tra lại.`,
+      );
+    } else if (importMigration) {
+      setScenarioMigrationNotice(importMigration);
+    } else {
+      setScenarioMigrationNotice(null);
+    }
     isDirtyRef.current = false;
     historyPastRef.current = [];
     historyFutureRef.current = [];
     lastCoalesceRef.current = { key: null, timestamp: 0 };
     setHistoryCounts({ past: 0, future: 0 });
+
+    if (bloomNorm.changed || scenarioNorm.changed) {
+      const updatedProject: EditorProject = {
+        ...project,
+        lesson: finalLesson,
+        updatedAt: Date.now(),
+      };
+      saveProject(updatedProject)
+        .then(() => onProjectSaved(updatedProject))
+        .catch(() => {
+          // Non-fatal; normalized state stays in memory until next save
+        });
+    }
   }, [initialWarnings, project.projectId]);
+
+  const unknownBloomIssues = useMemo(
+    () => findUnknownBloomIssues(lesson.cards),
+    [lesson.cards],
+  );
 
   // Load IndexedDB assets and create Object URLs cleanly
   useEffect(() => {
@@ -266,9 +450,59 @@ export function EditorWorkspace({
   const selectedCard = lesson.cards[selectedIndex];
   useEffect(() => {
     setPreviewAnswer(undefined);
+    setPreviewOpenAnswer(undefined);
+    setPreviewScenarioAnswer(undefined);
+    setPreviewOrderingAnswer(undefined);
+    setPreviewHotspotAnswer(undefined);
+    setPreviewCategorizeAnswer(undefined);
+    setPreviewNumericAnswer(undefined);
     setPreviewVideoProgress(undefined);
     setPreviewShowSummaryReview(false);
   }, [selectedIndex, selectedCard?.type]);
+
+  const previewCategorizeCard = useMemo(() => {
+    if (selectedCard?.type !== 'categorize') return undefined;
+    return filterVisibleCategorizeCard(selectedCard);
+  }, [selectedCard]);
+
+  const previewCategorizeStructureKey =
+    previewCategorizeCard
+      ? `${previewCategorizeCard.groups.length}:${previewCategorizeCard.items.map((i) => `${i.id}@${i.groupIndex}`).join(',')}`
+      : '';
+
+  useEffect(() => {
+    setPreviewCategorizeAnswer(undefined);
+  }, [previewCategorizeStructureKey]);
+
+  const previewOrderingItemCount =
+    selectedCard?.type === 'ordering' ? selectedCard.items.length : 0;
+  const previewOrderingInitialOrder = useMemo(() => {
+    if (selectedCard?.type !== 'ordering') return undefined;
+    return shuffleNonIdentityOrder(previewOrderingItemCount);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIndex, selectedCard?.type, previewOrderingItemCount, previewOrderingSeed]);
+
+  // Measure rendered card height in 375px mobile preview for long-card warning
+  useEffect(() => {
+    if (previewFrame !== 'mobile') {
+      setIsMobileCardTooLong(false);
+      return;
+    }
+    const el = previewCardRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      setIsMobileCardTooLong(el.scrollHeight > MOBILE_PREVIEW_VIEWPORT_HEIGHT);
+    };
+    measure();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    return undefined;
+  }, [previewFrame, selectedIndex, selectedCard, lesson.settings?.defaultFontSize, previewAnswer]);
 
   // Auto-dismiss status banner
   useEffect(() => {
@@ -288,6 +522,7 @@ export function EditorWorkspace({
         assetMetas,
         updatedAt: Date.now(),
         lastSavedFileAt,
+        lastExportHash,
       };
       saveProject(updatedProject)
         .then(() => {
@@ -300,7 +535,14 @@ export function EditorWorkspace({
     }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [assetMetas, lastSavedFileAt, lesson, onProjectSaved, project.projectId]);
+  }, [
+    assetMetas,
+    lastExportHash,
+    lastSavedFileAt,
+    lesson,
+    onProjectSaved,
+    project.projectId,
+  ]);
 
   const updateLesson = useCallback(
     (
@@ -424,18 +666,138 @@ export function EditorWorkspace({
     setSelectedIndex(clampedIndex);
   }, []);
 
+  // Clear flash timer on unmount
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Close open card ⋮ menu when clicking outside
+  useEffect(() => {
+    if (openCardMenuIndex === null) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-card-menu-root]')) return;
+      setOpenCardMenuIndex(null);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [openCardMenuIndex]);
+
+  // Close top-bar "Xuất ▾" menu when clicking outside
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-export-menu-root]')) return;
+      setIsExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isExportMenuOpen]);
+
+  const triggerMovedCardFeedback = useCallback((targetIndex: number) => {
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    setFlashingCardIndex(null);
+    window.requestAnimationFrame(() => {
+      setFlashingCardIndex(targetIndex);
+      const cardEl = listRef.current?.querySelector<HTMLElement>(
+        `[data-card-index="${targetIndex}"]`,
+      );
+      cardEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlashingCardIndex(null);
+      flashTimerRef.current = null;
+    }, 1050);
+  }, []);
+
+  // Card reordering (drag-and-drop, ↑/↓ buttons, ⋮ menu, Alt+↑/↓)
+  const handleReorderCards = useCallback(
+    (oldIndex: number, newIndex: number) => {
+      const total = lessonRef.current.cards.length;
+      if (oldIndex < 0 || oldIndex >= total) return;
+      const clampedNew = Math.max(0, Math.min(total - 1, newIndex));
+      if (oldIndex === clampedNew) return;
+
+      setOpenCardMenuIndex(null);
+      updateLesson(
+        (prev) => {
+          const nextCards = [...prev.cards];
+          const [moved] = nextCards.splice(oldIndex, 1);
+          if (!moved) return prev;
+          nextCards.splice(clampedNew, 0, moved);
+          return { ...prev, cards: nextCards };
+        },
+        { nextSelectedIndex: clampedNew },
+      );
+      triggerMovedCardFeedback(clampedNew);
+    },
+    [triggerMovedCardFeedback, updateLesson],
+  );
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isExportMenuOpen) {
+          setIsExportMenuOpen(false);
+          return;
+        }
+        if (openCardMenuIndex !== null) {
+          setOpenCardMenuIndex(null);
+          return;
+        }
+        if (moveTargetModal !== null) {
+          setMoveTargetModal(null);
+          return;
+        }
+      }
+
       if (
         isFullscreenPreview ||
         isTemplatePickerOpen ||
         isVideoGuideOpen ||
         validationIssues !== null ||
         isHtmlExportModalOpen ||
+        moveTargetModal !== null ||
         importWarnings.length > 0
       ) {
         return;
       }
+
+      // Alt+↑ / Alt+↓ moves the currently selected card when focus is not inside a text input
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+      ) {
+        const active = document.activeElement as HTMLElement | null;
+        const tag = active?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          active?.isContentEditable
+        ) {
+          return;
+        }
+        const cur = selectedIndexRef.current;
+        const delta = e.key === 'ArrowUp' ? -1 : 1;
+        const target = cur + delta;
+        if (target >= 0 && target < lessonRef.current.cards.length) {
+          e.preventDefault();
+          handleReorderCards(cur, target);
+        }
+        return;
+      }
+
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
@@ -450,41 +812,40 @@ export function EditorWorkspace({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     handleRedo,
+    handleReorderCards,
     handleUndo,
     importWarnings.length,
+    isExportMenuOpen,
     isFullscreenPreview,
     isHtmlExportModalOpen,
     isTemplatePickerOpen,
     isVideoGuideOpen,
+    moveTargetModal,
+    openCardMenuIndex,
     validationIssues,
   ]);
 
-  // SortableJS drag-and-drop card reordering (E-02)
-  const handleReorderCards = useCallback(
-    (oldIndex: number, newIndex: number) => {
-      if (oldIndex === newIndex) return;
-      const cur = selectedIndexRef.current;
-      let nextSelected = cur;
-      if (cur === oldIndex) nextSelected = newIndex;
-      else if (oldIndex < cur && newIndex >= cur) nextSelected = cur - 1;
-      else if (oldIndex > cur && newIndex <= cur) nextSelected = cur + 1;
-
-      updateLesson(
-        (prev) => {
-          const nextCards = [...prev.cards];
-          const [moved] = nextCards.splice(oldIndex, 1);
-          if (!moved) return prev;
-          nextCards.splice(newIndex, 0, moved);
-          return { ...prev, cards: nextCards };
-        },
-        { nextSelectedIndex: nextSelected },
-      );
-    },
-    [updateLesson],
-  );
-
   const reorderRef = useRef(handleReorderCards);
   reorderRef.current = handleReorderCards;
+
+  const cardOrderHints = useMemo(() => {
+    const hints: string[] = [];
+    const total = lesson.cards.length;
+    if (total <= 1) return hints;
+    const titleIdx = lesson.cards.findIndex((c) => c.type === 'title' && !c.hidden);
+    if (titleIdx > 0) {
+      hints.push('Thẻ Tiêu đề nên đặt ở đầu bài.');
+    }
+    const summaryIdx = lesson.cards.findIndex((c) => c.type === 'summary' && !c.hidden);
+    if (summaryIdx !== -1 && summaryIdx < total - 1) {
+      // Only warn if there is at least one visible card after the summary card
+      const hasVisibleAfter = lesson.cards.slice(summaryIdx + 1).some((c) => !c.hidden);
+      if (hasVisibleAfter) {
+        hints.push('Thẻ Tổng kết nên đặt ở cuối bài.');
+      }
+    }
+    return hints;
+  }, [lesson.cards]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -493,7 +854,16 @@ export function EditorWorkspace({
     const sortable = Sortable.create(el, {
       animation: 150,
       handle: '.drag-handle',
-      ghostClass: 'opacity-40',
+      ghostClass: 'sortable-drop-ghost',
+      chosenClass: 'sortable-chosen-card',
+      scroll: true,
+      forceAutoScrollFallback: true,
+      scrollSensitivity: 60,
+      scrollSpeed: 14,
+      bubbleScroll: true,
+      onStart() {
+        setOpenCardMenuIndex(null);
+      },
       onEnd(evt) {
         const { oldIndex, newIndex, from, item } = evt;
         if (
@@ -608,17 +978,23 @@ export function EditorWorkspace({
   );
 
   const handleSaveProjectZip = async () => {
-    const now = Date.now();
-    const currentProject: EditorProject = {
+    const zipPayload: EditorProject = {
       projectId: project.projectId,
       lesson,
       assetMetas,
-      updatedAt: now,
-      lastSavedFileAt: now,
+      updatedAt: Date.now(),
+      lastSavedFileAt,
+      lastExportHash,
     };
-    const zipName = await exportProjectZipFile(currentProject, assets);
+    const zipName = await exportProjectZipFile(zipPayload, assets);
+    const savedAt = Date.now();
+    const currentProject: EditorProject = {
+      ...zipPayload,
+      updatedAt: savedAt,
+      lastSavedFileAt: savedAt,
+    };
     await saveProject(currentProject);
-    setLastSavedFileAt(now);
+    setLastSavedFileAt(savedAt);
     onProjectSaved(currentProject);
     setStatusBanner({
       type: 'success',
@@ -648,13 +1024,44 @@ export function EditorWorkspace({
     }
   };
 
+  const persistExportedVersion = useCallback(
+    async (versionedLesson: LessonContent, exportHash: string) => {
+      lessonRef.current = versionedLesson;
+      setLesson(versionedLesson);
+      setLastExportHash(exportHash);
+      const updatedProject: EditorProject = {
+        projectId: project.projectId,
+        lesson: versionedLesson,
+        assetMetas,
+        updatedAt: Date.now(),
+        lastSavedFileAt,
+        lastExportHash: exportHash,
+      };
+      await saveProject(updatedProject);
+      onProjectSaved(updatedProject);
+      setSaveStatus('saved');
+      isDirtyRef.current = false;
+    },
+    [assetMetas, lastSavedFileAt, onProjectSaved, project.projectId],
+  );
+
   const performScormExport = async () => {
     setIsExportingScorm(true);
     try {
-      const fileName = await exportLessonScormZip(lesson, assets);
+      const {
+        fileName,
+        version,
+        exportHash,
+        versionUnchanged,
+        versionedLesson,
+      } = await exportLessonScormZip(lesson, assetMetas, assets, lastExportHash);
+      await persistExportedVersion(versionedLesson, exportHash);
+      const versionNote = versionUnchanged
+        ? `Phiên bản v${version} (nội dung không đổi so với lần xuất trước)`
+        : `Phiên bản mới v${version}`;
       setStatusBanner({
         type: 'success',
-        text: `Đã xuất gói SCORM 1.2: ${fileName}`,
+        text: `Đã xuất gói SCORM 1.2: ${fileName} — ${versionNote}.`,
       });
     } catch (err) {
       setStatusBanner({
@@ -672,14 +1079,27 @@ export function EditorWorkspace({
   const performHtmlExport = async () => {
     setIsExportingHtml(true);
     try {
-      const { fileName, totalBytes: finalBytes } = await exportLessonOfflineHtml(
+      const {
+        fileName,
+        totalBytes: finalBytes,
+        version,
+        exportHash,
+        versionUnchanged,
+        versionedLesson,
+      } = await exportLessonOfflineHtml(
         lesson,
+        assetMetas,
         assets,
+        lastExportHash,
       );
+      await persistExportedVersion(versionedLesson, exportHash);
       setIsHtmlExportModalOpen(false);
+      const versionNote = versionUnchanged
+        ? `Phiên bản v${version} (nội dung không đổi so với lần xuất trước)`
+        : `Phiên bản mới v${version}`;
       setStatusBanner({
         type: 'success',
-        text: `Đã xuất tệp HTML ngoại tuyến: ${fileName} (${formatFileSize(finalBytes)})`,
+        text: `Đã xuất tệp HTML ngoại tuyến: ${fileName} (${formatFileSize(finalBytes)}) — ${versionNote}.`,
       });
     } catch (err) {
       setIsHtmlExportModalOpen(false);
@@ -692,6 +1112,40 @@ export function EditorWorkspace({
       });
     } finally {
       setIsExportingHtml(false);
+    }
+  };
+
+  const performBothExport = async () => {
+    setIsExportingBoth(true);
+    try {
+      const {
+        fileName,
+        scormFileName,
+        htmlFileName,
+        totalBytes: finalBytes,
+        version,
+        exportHash,
+        versionUnchanged,
+        versionedLesson,
+      } = await exportLessonBothZip(lesson, assetMetas, assets, lastExportHash);
+      await persistExportedVersion(versionedLesson, exportHash);
+      const versionNote = versionUnchanged
+        ? `Phiên bản v${version} (nội dung không đổi so với lần xuất trước)`
+        : `Phiên bản mới v${version}`;
+      setStatusBanner({
+        type: 'success',
+        text: `Đã xuất cả hai: ${fileName} (${formatFileSize(finalBytes)}) gồm ${scormFileName} và ${htmlFileName} — ${versionNote}.`,
+      });
+    } catch (err) {
+      setStatusBanner({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Không thể xuất gói SCORM + HTML.',
+      });
+    } finally {
+      setIsExportingBoth(false);
     }
   };
 
@@ -717,6 +1171,27 @@ export function EditorWorkspace({
     setIsHtmlExportModalOpen(true);
   };
 
+  const handleExportBoth = async () => {
+    const issues = validateLessonForExport(lesson, assetMetas, assets);
+    if (issues.length > 0) {
+      setPendingExportType('both');
+      setValidationIssues(issues);
+      return;
+    }
+
+    await performBothExport();
+  };
+
+  const isAnyExporting = isExportingScorm || isExportingHtml || isExportingBoth;
+  const exportVersionInfo = useMemo(
+    () => resolveExportVersionInfo(lesson, assetMetas, assets, lastExportHash),
+    [assetMetas, assets, lastExportHash, lesson],
+  );
+  const upcomingExportNames = useMemo(
+    () => buildExportFileNames(lesson.id, exportVersionInfo.version),
+    [exportVersionInfo.version, lesson.id],
+  );
+
   const estimatedHtmlBytes = useMemo(
     () => estimateOfflineHtmlBytes(lesson, assetMetas, assets),
     [assetMetas, assets, lesson],
@@ -739,13 +1214,98 @@ export function EditorWorkspace({
 
   if (isFullscreenPreview && fullscreenPrepared) {
     return (
-      <Player
-        lesson={lesson}
-        cards={fullscreenPrepared.cards}
-        initialMcqOrders={fullscreenPrepared.mcqOrders}
-        assetUrls={assetUrls}
-        onBackToEditor={() => setIsFullscreenPreview(false)}
-      />
+      <div className="flex h-[100dvh] flex-col overflow-hidden bg-slate-900">
+        {/* Editor-only preview toolbar (never included in exported SCORM / HTML player.html) */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-700 bg-slate-900 px-4 py-2 text-white">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsFullscreenPreview(false)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-sm font-semibold text-white hover:bg-white/20 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Quay lại trình soạn</span>
+            </button>
+            <span className="hidden md:inline text-sm text-slate-300">
+              Chế độ xem trước (Editor)
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-100 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={previewUnlockAll}
+                onChange={(e) => setPreviewUnlockAll(e.target.checked)}
+                className="h-4 w-4 accent-[#C8102E] cursor-pointer"
+              />
+              <span>Mở khóa tất cả thẻ</span>
+            </label>
+
+            <div
+              className="inline-flex items-center rounded-xl border border-slate-700 bg-slate-800 p-0.5"
+              role="group"
+              aria-label="Chuyển nhanh thiết bị xem trước"
+            >
+              <button
+                type="button"
+                onClick={() => setFullscreenDevice('mobile')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold transition-colors cursor-pointer ${
+                  fullscreenDevice === 'mobile'
+                    ? 'bg-white text-slate-900'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Smartphone className="h-4 w-4" aria-hidden="true" />
+                <span>Điện thoại</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenDevice('desktop')}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-semibold transition-colors cursor-pointer ${
+                  fullscreenDevice === 'desktop'
+                    ? 'bg-white text-slate-900'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Monitor className="h-4 w-4" aria-hidden="true" />
+                <span>Máy tính</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {fullscreenDevice === 'mobile' ? (
+            <div className="flex h-full items-center justify-center bg-slate-800 p-4">
+              <div className="h-full max-h-[820px] w-[390px] max-w-full overflow-hidden rounded-[2rem] border-[6px] border-slate-950 bg-[#F5F6F8] shadow-2xl">
+                <Player
+                  lesson={lesson}
+                  cards={fullscreenPrepared.cards}
+                  initialMcqOrders={fullscreenPrepared.mcqOrders}
+                  initialScenarioOrders={fullscreenPrepared.scenarioOrders}
+                  initialOrderingOrders={fullscreenPrepared.orderingOrders}
+                  assetUrls={assetUrls}
+                  unlockAllCards={previewUnlockAll}
+                  compactMobileFrame
+                  fillContainer
+                />
+              </div>
+            </div>
+          ) : (
+            <Player
+              lesson={lesson}
+              cards={fullscreenPrepared.cards}
+              initialMcqOrders={fullscreenPrepared.mcqOrders}
+              initialScenarioOrders={fullscreenPrepared.scenarioOrders}
+              initialOrderingOrders={fullscreenPrepared.orderingOrders}
+              assetUrls={assetUrls}
+              unlockAllCards={previewUnlockAll}
+              fillContainer
+            />
+          )}
+        </div>
+      </div>
     );
   }
 
@@ -760,8 +1320,8 @@ export function EditorWorkspace({
       className="flex h-[100dvh] flex-col overflow-hidden bg-[#F5F6F8] text-slate-900"
     >
       {/* Top Toolbar */}
-      <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <header className="relative z-20 shrink-0 border-b border-slate-200 bg-white px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -873,29 +1433,98 @@ export function EditorWorkspace({
               <span>Xem trước toàn màn hình</span>
             </button>
 
-            <button
-              type="button"
-              disabled={isExportingHtml}
-              onClick={handleExportHtml}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
-            >
-              <Globe className="h-5 w-5 text-[#0068B8]" aria-hidden="true" />
-              <span>
-                {isExportingHtml ? 'Đang xuất HTML...' : 'Xuất HTML'}
-              </span>
-            </button>
+            <div className="relative" data-export-menu-root>
+              <button
+                type="button"
+                disabled={isAnyExporting}
+                aria-haspopup="menu"
+                aria-expanded={isExportMenuOpen}
+                onClick={() => setIsExportMenuOpen((v) => !v)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#C8102E] px-4 py-2 text-base font-semibold text-white hover:opacity-95 whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <Download className="h-5 w-5" aria-hidden="true" />
+                <span>
+                  {isExportingScorm
+                    ? 'Đang đóng gói...'
+                    : isExportingHtml
+                      ? 'Đang xuất HTML...'
+                      : isExportingBoth
+                        ? 'Đang xuất cả hai...'
+                        : 'Xuất'}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${
+                    isExportMenuOpen ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
 
-            <button
-              type="button"
-              disabled={isExportingScorm}
-              onClick={handleExportScorm}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#C8102E] px-4 py-2 text-base font-semibold text-white hover:opacity-95 whitespace-nowrap cursor-pointer"
-            >
-              <Download className="h-5 w-5" aria-hidden="true" />
-              <span>
-                {isExportingScorm ? 'Đang đóng gói...' : 'Xuất SCORM 1.2'}
-              </span>
-            </button>
+              {isExportMenuOpen && !isAnyExporting && (
+                <div
+                  role="menu"
+                  aria-label="Tùy chọn xuất bài học"
+                  className="absolute right-0 top-full z-40 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white py-1.5 shadow-xl"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      handleExportScorm();
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Download className="h-4 w-4 shrink-0 text-[#C8102E]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Xuất SCORM 1.2</span>
+                      <span className="block truncate text-xs font-normal text-slate-500">
+                        {upcomingExportNames.scormZip}
+                      </span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      handleExportHtml();
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Globe className="h-4 w-4 shrink-0 text-[#0068B8]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Xuất HTML</span>
+                      <span className="block truncate text-xs font-normal text-slate-500">
+                        {upcomingExportNames.offlineHtml}
+                      </span>
+                    </span>
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    title={`Tải 1 file .zip gồm ${upcomingExportNames.scormZip} và ${upcomingExportNames.offlineHtml}`}
+                    onClick={() => {
+                      setIsExportMenuOpen(false);
+                      handleExportBoth();
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <PackageCheck className="h-4 w-4 shrink-0 text-slate-800" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block">Xuất cả hai</span>
+                      <span className="block truncate text-xs font-normal text-slate-500">
+                        Gồm SCORM 1.2 và HTML (.zip)
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -917,6 +1546,59 @@ export function EditorWorkspace({
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
+          </div>
+        )}
+        {scenarioMigrationNotice && (
+          <div
+            role="alert"
+            className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle
+                className="h-4 w-4 shrink-0 text-amber-600"
+                aria-hidden="true"
+              />
+              <span>{scenarioMigrationNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScenarioMigrationNotice(null)}
+              aria-label="Đóng thông báo chuyển đổi"
+              className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg text-amber-800 hover:bg-amber-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {unknownBloomIssues.length > 0 && (
+          <div
+            role="alert"
+            className="mt-2.5 flex flex-col gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900"
+          >
+            <div className="flex items-center gap-2 font-bold">
+              <AlertTriangle
+                className="h-4 w-4 shrink-0 text-amber-600"
+                aria-hidden="true"
+              />
+              <span>
+                Phát hiện mức độ Bloom chưa chuẩn ({unknownBloomIssues.length} thẻ)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              {unknownBloomIssues.map((issue) => (
+                <button
+                  key={issue.cardIndex}
+                  type="button"
+                  onClick={() => {
+                    setSelectedIndex(issue.cardIndex);
+                    setRightTab('card');
+                  }}
+                  className="text-left underline decoration-amber-600/60 underline-offset-2 hover:text-amber-950 cursor-pointer"
+                >
+                  {issue.message}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </header>
@@ -967,6 +1649,22 @@ export function EditorWorkspace({
             </button>
           </div>
 
+          {!isSidebarCollapsed && cardOrderHints.length > 0 && (
+            <div
+              role="note"
+              className="mx-3 mt-2.5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                aria-hidden="true"
+              />
+              <div>
+                <span className="font-semibold">Gợi ý: </span>
+                {cardOrderHints.join(' ')}
+              </div>
+            </div>
+          )}
+
           <div
             ref={listRef}
             className="flex flex-col gap-2 overflow-y-auto p-3 max-h-72 lg:max-h-none lg:flex-1"
@@ -974,11 +1672,18 @@ export function EditorWorkspace({
             {lesson.cards.map((card, idx) => {
               const isSelected = idx === selectedIndex;
               const isHidden = Boolean(card.hidden);
+              const isFirst = idx === 0;
+              const isLast = idx === lesson.cards.length - 1;
+              const isFlashing = flashingCardIndex === idx;
+              const isMenuOpen = openCardMenuIndex === idx;
+              const openMenuUpward =
+                lesson.cards.length >= 4 && idx >= lesson.cards.length - 2;
 
               if (isSidebarCollapsed) {
                 return (
                   <button
                     key={idx}
+                    data-card-index={idx}
                     type="button"
                     onClick={() => setSelectedIndex(idx)}
                     title={`${idx + 1}. ${getCardPreviewTitle(card)}`}
@@ -986,7 +1691,9 @@ export function EditorWorkspace({
                       isSelected
                         ? 'border-[#C8102E] bg-red-50 text-[#C8102E]'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    } ${isHidden ? 'opacity-45' : ''}`}
+                    } ${isHidden ? 'opacity-45' : ''} ${
+                      isFlashing ? 'card-moved-flash' : ''
+                    }`}
                   >
                     {idx + 1}
                   </button>
@@ -996,11 +1703,14 @@ export function EditorWorkspace({
               return (
                 <div
                   key={idx}
+                  data-card-index={idx}
                   className={`rounded-xl border p-2.5 transition-colors ${
                     isSelected
                       ? 'border-[#C8102E] bg-red-50/50'
                       : 'border-slate-200 bg-white hover:border-slate-300'
-                  } ${isHidden ? 'opacity-55' : ''}`}
+                  } ${isHidden ? 'opacity-55' : ''} ${
+                    isFlashing ? 'card-moved-flash' : ''
+                  }`}
                 >
                   <div className="flex items-start gap-2">
                     <button
@@ -1029,42 +1739,130 @@ export function EditorWorkspace({
                     </button>
                   </div>
 
-                  {/* Per-card controls (E-04): Nhân bản, Ẩn/Hiện, Xóa */}
-                  <div className="mt-1.5 flex items-center justify-end gap-1 border-t border-slate-100 pt-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicateCard(idx)}
-                      aria-label={`Nhân bản thẻ ${idx + 1}`}
-                      title="Nhân bản thẻ"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-lg px-2 text-base font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                      <span className="text-base">Nhân bản</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleHideCard(idx)}
-                      aria-label={isHidden ? `Hiện thẻ ${idx + 1}` : `Ẩn thẻ ${idx + 1}`}
-                      title={isHidden ? 'Hiện thẻ' : 'Ẩn thẻ'}
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
-                    >
-                      {isHidden ? (
-                        <EyeOff className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
+                  {/* Per-card controls (icon-only, single line): ↑, ↓, Nhân bản, Ẩn/Hiện, Xóa, ⋮ */}
+                  <div className="mt-1.5 flex flex-nowrap items-center justify-between gap-1 border-t border-slate-100 pt-1.5">
+                    <div className="flex shrink-0 flex-nowrap items-center gap-0.5">
+                      {!isFirst && (
+                        <button
+                          type="button"
+                          onClick={() => handleReorderCards(idx, idx - 1)}
+                          aria-label="Di chuyển lên"
+                          title="Di chuyển lên (Alt+↑)"
+                          className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 hover:text-[#C8102E] cursor-pointer"
+                        >
+                          <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                        </button>
                       )}
-                    </button>
+                      {!isLast && (
+                        <button
+                          type="button"
+                          onClick={() => handleReorderCards(idx, idx + 1)}
+                          aria-label="Di chuyển xuống"
+                          title="Di chuyển xuống (Alt+↓)"
+                          className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 hover:text-[#C8102E] cursor-pointer"
+                        >
+                          <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCard(idx)}
-                      aria-label={`Xóa thẻ ${idx + 1}`}
-                      title="Xóa thẻ"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-[#C8102E] cursor-pointer"
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                    <div className="flex shrink-0 flex-nowrap items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateCard(idx)}
+                        aria-label={`Nhân bản thẻ ${idx + 1}`}
+                        title="Nhân bản thẻ"
+                        className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHideCard(idx)}
+                        aria-label={isHidden ? `Hiện thẻ ${idx + 1}` : `Ẩn thẻ ${idx + 1}`}
+                        title={isHidden ? 'Hiện thẻ' : 'Ẩn thẻ'}
+                        className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        {isHidden ? (
+                          <EyeOff className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCard(idx)}
+                        aria-label={`Xóa thẻ ${idx + 1}`}
+                        title="Xóa thẻ"
+                        className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-600 hover:bg-red-50 hover:text-[#C8102E] cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+
+                      {lesson.cards.length > 1 && (
+                        <div className="relative" data-card-menu-root>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenCardMenuIndex((cur) => (cur === idx ? null : idx))
+                            }
+                            aria-label={`Tùy chọn di chuyển thẻ ${idx + 1}`}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpen}
+                            title="Thêm thao tác di chuyển"
+                            className="inline-flex min-h-[34px] min-w-[34px] items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                          >
+                            <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                          </button>
+
+                          {isMenuOpen && (
+                            <div
+                              role="menu"
+                              className={`absolute right-0 z-30 w-56 rounded-xl border border-slate-200 bg-white py-1.5 shadow-lg ${
+                                openMenuUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={isFirst}
+                                onClick={() => handleReorderCards(idx, 0)}
+                                className="flex min-h-[38px] w-full items-center px-3.5 py-2 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                Lên đầu
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                disabled={isLast}
+                                onClick={() =>
+                                  handleReorderCards(idx, lesson.cards.length - 1)
+                                }
+                                className="flex min-h-[38px] w-full items-center px-3.5 py-2 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                Xuống cuối
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setOpenCardMenuIndex(null);
+                                  setMoveTargetModal({
+                                    fromIndex: idx,
+                                    afterCardNumber: idx === 0 ? 1 : 0,
+                                  });
+                                }}
+                                className="flex min-h-[38px] w-full items-center px-3.5 py-2 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                              >
+                                Di chuyển tới sau thẻ số…
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -1104,14 +1902,29 @@ export function EditorWorkspace({
               </button>
             </div>
 
-            {previewAnswer && (
+            {(previewAnswer ||
+              previewOpenAnswer ||
+              previewScenarioAnswer ||
+              previewOrderingAnswer ||
+              previewHotspotAnswer ||
+              previewCategorizeAnswer ||
+              previewNumericAnswer) && (
               <button
                 type="button"
-                onClick={() => setPreviewAnswer(undefined)}
+                onClick={() => {
+                  setPreviewAnswer(undefined);
+                  setPreviewOpenAnswer(undefined);
+                  setPreviewScenarioAnswer(undefined);
+                  setPreviewOrderingAnswer(undefined);
+                  setPreviewHotspotAnswer(undefined);
+                  setPreviewCategorizeAnswer(undefined);
+                  setPreviewNumericAnswer(undefined);
+                  setPreviewOrderingSeed((s) => s + 1);
+                }}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-base font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>Thử chọn lại đáp án</span>
+                <span>Thử trả lời lại</span>
               </button>
             )}
           </div>
@@ -1119,8 +1932,41 @@ export function EditorWorkspace({
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="mx-auto flex min-h-full flex-col items-center justify-center">
               {selectedCard?.hidden && (
-                <div className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-base font-medium text-amber-900">
+                <div className="mb-3 w-full max-w-[375px] rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
                   Thẻ này đang bị ẩn — học viên sẽ không thấy khi học hoặc xuất SCORM.
+                </div>
+              )}
+
+              {previewFrame === 'mobile' &&
+                isMobileCardTooLong &&
+                selectedCard?.type !== 'scenario' &&
+                selectedCard?.type !== 'roleplay' &&
+                selectedCard?.type !== 'ordering' &&
+                selectedCard?.type !== 'hotspot' &&
+                selectedCard?.type !== 'categorize' && (
+                <div
+                  role="status"
+                  className="mb-3 flex w-full max-w-[375px] items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-900"
+                >
+                  <AlertTriangle
+                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Thẻ này dài hơn 1 màn hình điện thoại – nên tách thành 2 thẻ hoặc dùng gạch đầu dòng.
+                  </span>
+                </div>
+              )}
+
+              {selectedCard && (
+                <div
+                  className={`mb-2 flex w-full items-center justify-between gap-2 px-1 text-xs font-medium text-slate-500 ${
+                    previewFrame === 'mobile' ? 'max-w-[375px]' : 'max-w-2xl'
+                  }`}
+                >
+                  <span className="truncate">
+                    {getCardPreviewMetaLine(selectedCard)}
+                  </span>
                 </div>
               )}
 
@@ -1132,12 +1978,23 @@ export function EditorWorkspace({
                 }
               >
                 {previewFrame === 'mobile' && (
-                  <div className="mb-2 flex items-center justify-between px-2 text-base font-medium text-slate-500">
+                  <div className="mb-2 flex items-center justify-between px-2 text-sm font-medium text-slate-500">
                     <span>Thẻ {selectedIndex + 1}/{lesson.cards.length}</span>
                     <span>Xem trước</span>
                   </div>
                 )}
 
+                <div
+                  ref={previewCardRef}
+                  className="@container"
+                  style={{
+                    fontSize: `${resolveCardBodyFontSizePx(
+                      lesson.settings?.defaultFontSize,
+                      selectedCard?.fontSize,
+                      1,
+                    )}px`,
+                  }}
+                >
                 <MediaResolverProvider value={assetUrls}>
                   {selectedCard?.type === 'title' && (
                     <TitleCard
@@ -1209,6 +2066,121 @@ export function EditorWorkspace({
                       }}
                     />
                   )}
+                  {selectedCard?.type === 'open_question' && (
+                    <OpenQuestionCard
+                      card={selectedCard}
+                      answerState={previewOpenAnswer}
+                      onSubmitAnswer={(response) =>
+                        setPreviewOpenAnswer({
+                          response,
+                          submitted: true,
+                          checkedCriteria: [],
+                        })
+                      }
+                      onToggleCriterion={(criterionIdx) =>
+                        setPreviewOpenAnswer((prev) => {
+                          if (!prev?.submitted) return prev;
+                          const cur = prev.checkedCriteria ?? [];
+                          const next = cur.includes(criterionIdx)
+                            ? cur.filter((i) => i !== criterionIdx)
+                            : [...cur, criterionIdx].sort((a, b) => a - b);
+                          return { ...prev, checkedCriteria: next };
+                        })
+                      }
+                    />
+                  )}
+                  {selectedCard?.type === 'ordering' && (
+                    <OrderingCard
+                      card={{
+                        ...selectedCard,
+                        itemOrder: previewOrderingInitialOrder,
+                      }}
+                      answerState={previewOrderingAnswer}
+                      onChangeOrder={(nextOrder) =>
+                        setPreviewOrderingAnswer(
+                          evaluateOrderingAnswer(
+                            selectedCard,
+                            nextOrder,
+                            false,
+                            previewOrderingInitialOrder,
+                          ),
+                        )
+                      }
+                      onSubmitOrder={(finalOrder) =>
+                        setPreviewOrderingAnswer(
+                          evaluateOrderingAnswer(
+                            selectedCard,
+                            finalOrder,
+                            true,
+                            previewOrderingInitialOrder,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                  {selectedCard?.type === 'hotspot' && (
+                    <HotspotCard
+                      card={selectedCard}
+                      answerState={previewHotspotAnswer}
+                      onUpdateAnswer={(nextState) =>
+                        setPreviewHotspotAnswer(nextState)
+                      }
+                    />
+                  )}
+                  {selectedCard?.type === 'categorize' && previewCategorizeCard && (
+                    <CategorizeCard
+                      card={previewCategorizeCard}
+                      answerState={previewCategorizeAnswer}
+                      onChangeAssignments={(nextAssignments) =>
+                        setPreviewCategorizeAnswer(
+                          evaluateCategorizeAnswer(
+                            previewCategorizeCard,
+                            nextAssignments,
+                            false,
+                          ),
+                        )
+                      }
+                      onSubmitAssignments={(finalAssignments) =>
+                        setPreviewCategorizeAnswer(
+                          evaluateCategorizeAnswer(
+                            previewCategorizeCard,
+                            finalAssignments,
+                            true,
+                          ),
+                        )
+                      }
+                    />
+                  )}
+                  {selectedCard?.type === 'numeric' && (
+                    <NumericCard
+                      card={selectedCard}
+                      answerState={previewNumericAnswer}
+                      onChangeDraft={(rawInput) =>
+                        setPreviewNumericAnswer(
+                          evaluateNumericAnswer(selectedCard, rawInput, false),
+                        )
+                      }
+                      onSubmitAnswer={(rawInput) =>
+                        setPreviewNumericAnswer(
+                          evaluateNumericAnswer(selectedCard, rawInput, true),
+                        )
+                      }
+                    />
+                  )}
+                  {selectedCard?.type === 'scenario' && (
+                    <ScenarioCard
+                      card={selectedCard}
+                      answerState={previewScenarioAnswer}
+                      onUpdateState={setPreviewScenarioAnswer}
+                    />
+                  )}
+                  {selectedCard?.type === 'roleplay' && (
+                    <RoleplayCard
+                      card={selectedCard}
+                      answerState={previewScenarioAnswer}
+                      onUpdateState={setPreviewScenarioAnswer}
+                    />
+                  )}
                   {selectedCard?.type === 'summary' && (
                     <SummaryCard
                       card={selectedCard}
@@ -1219,16 +2191,26 @@ export function EditorWorkspace({
                         lesson.cards.some(
                           (c) =>
                             !c.hidden &&
-                            (c.type === 'mcq' || c.type === 'mcq_multi'),
+                            (c.type === 'mcq' ||
+                              c.type === 'mcq_multi' ||
+                              c.type === 'ordering' ||
+                              c.type === 'hotspot' ||
+                              c.type === 'categorize' ||
+                              c.type === 'numeric' ||
+                              c.type === 'scenario' ||
+                              c.type === 'roleplay'),
                         )
                           ? 1
                           : 0
                       }
                       wrongAnswers={[]}
                       showReview={previewShowSummaryReview}
+                      version={lesson.version}
+                      exportedAt={lesson.exportedAt}
                     />
                   )}
                 </MediaResolverProvider>
+                </div>
               </div>
             </div>
           </div>
@@ -1270,6 +2252,7 @@ export function EditorWorkspace({
                 cardIndex={selectedIndex}
                 assetMetas={assetMetas}
                 assets={assets}
+                assetUrls={assetUrls}
                 onUpdateCard={(updatedCard) =>
                   updateLesson(
                     (prev) => ({
@@ -1449,7 +2432,9 @@ export function EditorWorkspace({
                   <PackageCheck className="h-5 w-5 text-slate-500" aria-hidden="true" />
                   {pendingExportType === 'html'
                     ? 'Kiểm tra tự động trước khi xuất HTML'
-                    : 'Kiểm tra tự động trước khi xuất SCORM 1.2'}
+                    : pendingExportType === 'both'
+                      ? 'Kiểm tra tự động trước khi xuất cả hai'
+                      : 'Kiểm tra tự động trước khi xuất SCORM 1.2'}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1470,13 +2455,19 @@ export function EditorWorkspace({
                         setValidationIssues(null);
                         if (pendingExportType === 'html') {
                           setIsHtmlExportModalOpen(true);
+                        } else if (pendingExportType === 'both') {
+                          await performBothExport();
                         } else {
                           await performScormExport();
                         }
                       }}
                       className="min-h-[44px] rounded-xl bg-[#C8102E] px-5 py-2 text-base font-semibold text-white cursor-pointer"
                     >
-                      {pendingExportType === 'html' ? 'Vẫn xuất HTML' : 'Vẫn xuất SCORM 1.2'}
+                      {pendingExportType === 'html'
+                        ? 'Vẫn xuất HTML'
+                        : pendingExportType === 'both'
+                          ? 'Vẫn xuất cả hai'
+                          : 'Vẫn xuất SCORM 1.2'}
                     </button>
                   )}
                 </div>
@@ -1527,7 +2518,19 @@ export function EditorWorkspace({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-slate-600">Tên tệp xuất ra:</span>
                   <span className="font-bold text-slate-900 break-all">
-                    {lesson.id || 'course'}_offline.html
+                    {upcomingExportNames.offlineHtml}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                  <span className="text-slate-600">Phiên bản:</span>
+                  <span
+                    className={`font-semibold text-right ${
+                      exportVersionInfo.isUnchanged
+                        ? 'text-slate-700'
+                        : 'text-[#0068B8]'
+                    }`}
+                  >
+                    {exportVersionInfo.label}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
@@ -1556,7 +2559,8 @@ export function EditorWorkspace({
                     <span className="font-bold tabular-nums">
                       {formatFileSize(estimatedHtmlBytes)}
                     </span>{' '}
-                    do nhúng video/ảnh dạng base64. Tệp nặng có thể tải chậm trên điện thoại hoặc khó gửi qua Zalo. Bạn có thể nén bớt video/ảnh trước hoặc vẫn tiếp tục xuất.
+                    do nhúng video/ảnh dạng base64. Gợi ý: hãy dùng{' '}
+                    <strong>video 480p</strong> cho bản HTML để giảm dung lượng, tải nhanh hơn trên điện thoại và dễ gửi qua Zalo. Bạn cũng có thể nén bớt ảnh trước hoặc vẫn tiếp tục xuất.
                   </p>
                 </div>
               )}
@@ -1581,8 +2585,106 @@ export function EditorWorkspace({
                 <span>
                   {isExportingHtml
                     ? 'Đang tạo tệp HTML...'
-                    : `Tải ${lesson.id || 'course'}_offline.html`}
+                    : `Tải ${upcomingExportNames.offlineHtml}`}
                 </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {moveTargetModal !== null && lesson.cards[moveTargetModal.fromIndex] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="move-card-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h2
+                id="move-card-modal-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                Di chuyển thẻ {moveTargetModal.fromIndex + 1}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMoveTargetModal(null)}
+                aria-label="Đóng hộp thoại di chuyển thẻ"
+                className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-4 px-5 py-4">
+              <p className="truncate text-sm text-slate-600">
+                Đang chọn:{' '}
+                <strong className="text-slate-900">
+                  {moveTargetModal.fromIndex + 1}.{' '}
+                  {getCardTypeLabel(lesson.cards[moveTargetModal.fromIndex])} –{' '}
+                  {getCardPreviewTitle(lesson.cards[moveTargetModal.fromIndex])}
+                </strong>
+              </p>
+
+              <div>
+                <label
+                  htmlFor="move-card-target-select"
+                  className="block text-sm font-semibold text-slate-900"
+                >
+                  Chọn vị trí mới
+                </label>
+                <select
+                  id="move-card-target-select"
+                  value={moveTargetModal.afterCardNumber}
+                  onChange={(e) =>
+                    setMoveTargetModal((prev) =>
+                      prev
+                        ? { ...prev, afterCardNumber: Number(e.target.value) }
+                        : null,
+                    )
+                  }
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900"
+                >
+                  <option value={0}>Đầu danh sách (trước thẻ 1)</option>
+                  {lesson.cards.map((c, i) => {
+                    if (i === moveTargetModal.fromIndex) return null;
+                    const cardNum = i + 1;
+                    return (
+                      <option key={i} value={cardNum}>
+                        Sau thẻ {cardNum}: {getCardTypeLabel(c)} –{' '}
+                        {getCardPreviewTitle(c).slice(0, 36)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setMoveTargetModal(null)}
+                className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { fromIndex, afterCardNumber } = moveTargetModal;
+                  const targetIndex =
+                    afterCardNumber === 0
+                      ? 0
+                      : fromIndex < afterCardNumber
+                        ? afterCardNumber - 1
+                        : afterCardNumber;
+                  setMoveTargetModal(null);
+                  handleReorderCards(fromIndex, targetIndex);
+                }}
+                className="min-h-[42px] rounded-xl bg-[#C8102E] px-4 py-2 text-sm font-semibold text-white hover:opacity-95 cursor-pointer"
+              >
+                Di chuyển
               </button>
             </div>
           </div>

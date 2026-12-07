@@ -5,15 +5,17 @@ import path from 'node:path';
 import {defineConfig, Plugin} from 'vite';
 import {viteSingleFile} from 'vite-plugin-singlefile';
 
+const rootDir = import.meta.dirname;
+
 function excludeAistudioAssets(): Plugin {
   return {
     name: 'exclude-aistudio-assets',
     closeBundle() {
-      const distAistudio = path.resolve(__dirname, 'dist/assets/aistudio');
+      const distAistudio = path.resolve(rootDir, 'dist/assets/aistudio');
       if (fs.existsSync(distAistudio)) {
         fs.rmSync(distAistudio, {recursive: true, force: true});
       }
-      const distAssets = path.resolve(__dirname, 'dist/assets');
+      const distAssets = path.resolve(rootDir, 'dist/assets');
       if (fs.existsSync(distAssets)) {
         const remaining = fs.readdirSync(distAssets);
         if (remaining.length === 0) {
@@ -28,12 +30,29 @@ export default defineConfig(({command}) => {
   if (command === 'build') {
     process.env.NODE_ENV = 'production';
   }
+  const isPlayerBuild =
+    command === 'build' && process.env.VITE_BUILD_TARGET === 'player';
+
   return {
     base: './',
-    plugins: [react(), tailwindcss(), viteSingleFile(), excludeAistudioAssets()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      viteSingleFile(),
+      ...(isPlayerBuild ? [] : [excludeAistudioAssets()]),
+    ],
+    build: isPlayerBuild
+      ? {
+          emptyOutDir: false,
+          copyPublicDir: false,
+          rollupOptions: {
+            input: path.resolve(rootDir, 'player.html'),
+          },
+        }
+      : undefined,
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(rootDir, '.'),
       },
     },
     server: {

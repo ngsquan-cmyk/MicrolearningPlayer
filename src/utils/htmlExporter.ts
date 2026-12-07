@@ -1,21 +1,15 @@
+import JSZip from 'jszip';
 import { LessonCard, LessonContent, MediaAssetMeta } from '../types/lesson';
 import { StoredAssetRecord } from './editorStorage';
+import {
+  PreparedExportBundle,
+  collectReferencedMediaPaths,
+  prepareLessonForExport,
+  triggerBlobDownload,
+} from './exportPreparation';
+import { buildScormZipBlob, validateLessonForExport } from './scormExporter';
 
-const HTML_SHELL_OVERHEAD_BYTES = 600 * 1024;
-
-function collectReferencedMediaPaths(cards: LessonCard[]): string[] {
-  const paths = new Set<string>();
-  for (const card of cards) {
-    if (card.hidden) continue;
-    if (card.type === 'title' && card.image) paths.add(card.image);
-    if (card.type === 'text_image' && card.image) paths.add(card.image);
-    if (card.type === 'video') {
-      if (card.src) paths.add(card.src);
-      if (card.poster) paths.add(card.poster);
-    }
-  }
-  return Array.from(paths);
-}
+const HTML_SHELL_OVERHEAD_BYTES = 550 * 1024;
 
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,121 +46,194 @@ export function estimateOfflineHtmlBytes(
   return HTML_SHELL_OVERHEAD_BYTES + base64MediaBytes;
 }
 
-export async function exportLessonOfflineHtml(
-  lesson: LessonContent,
-  assets: Record<string, StoredAssetRecord>,
-): Promise<{ fileName: string; totalBytes: number }> {
-  if (import.meta.env.DEV) {
-    throw new Error(
-      'Không thể xuất từ bản xem thử. Hãy mở app bằng link Vercel (bản đã build), dùng Mở dự án để nạp bài, rồi xuất lại.',
-    );
-  }
-
-  const indexRes = await fetch('./index.html', { cache: 'no-store' });
-  if (!indexRes.ok) {
-    throw new Error('Không thể đọc tệp Player (index.html) để xuất HTML.');
-  }
-
-  let indexHtml = await indexRes.text();
-
-  const visibleCards = lesson.cards.filter((c) => !c.hidden);
-  const referencedMedia = collectReferencedMediaPaths(visibleCards);
+export async function buildOfflineHtmlBlob(
+  prepared: PreparedExportBundle,
+): Promise<{ blob: Blob; fileName: string; totalBytes: number }> {
   const mediaDataUrls: Record<string, string> = {};
 
-  for (const relPath of referencedMedia) {
-    let mediaBlob: Blob | null = assets[relPath]?.blob ?? null;
-
-    if (!mediaBlob && lesson.id === 'MM-KM-001') {
-      try {
-        const res = await fetch(`./${relPath}`);
-        if (res.ok) {
-          const fetched = await res.blob();
-          mediaBlob =
-            relPath.toLowerCase().endsWith('.mp4') && fetched.type !== 'video/mp4'
-              ? new Blob([fetched], { type: 'video/mp4' })
-              : fetched;
-        }
-      } catch {
-        mediaBlob = null;
-      }
-    }
-
-    if (!mediaBlob) {
-      throw new Error(
-        `Thiếu tệp media trong IndexedDB: ${relPath}. Vui lòng tải lại.`,
-      );
-    }
-
-    if (
-      relPath.toLowerCase().endsWith('.mp4') &&
-      mediaBlob.type !== 'video/mp4'
-    ) {
-      throw new Error(`Tệp video ${relPath} không có kiểu video/mp4.`);
-    }
-
-    mediaDataUrls[relPath] = await blobToDataUrl(mediaBlob);
+  for (const relPath of prepared.referencedMedia) {
+    mediaDataUrls[relPath] = await blobToDataUrl(prepared.mediaBlobs[relPath]);
   }
 
-  const embeddedCards: LessonCard[] = visibleCards.map((card) => {
+  const embeddedCards: LessonCard[] = prepared.exportLesson.cards.map((card) => {
     if (card.type === 'title' && card.image && mediaDataUrls[card.image]) {
       return { ...card, image: mediaDataUrls[card.image] };
     }
     if (card.type === 'text_image' && card.image && mediaDataUrls[card.image]) {
       return { ...card, image: mediaDataUrls[card.image] };
     }
+    if (card.type === 'hotspot' && card.image && mediaDataUrls[card.image]) {
+      return { ...card, image: mediaDataUrls[card.image] };
+    }
+    if (card.type === 'categorize') {
+      return {
+        ...card,
+        items: (card.items ?? []).map((item) =>
+          item.image && mediaDataUrls[item.image]
+            ? { ...item, image: mediaDataUrls[item.image] }
+            : item,
+        ),
+      };
+    }
     if (card.type === 'video') {
       return {
         ...card,
-        src: card.src && mediaDataUrls[card.src] ? mediaDataUrls[card.src] : card.src,
+        src:
+          card.src && mediaDataUrls[card.src] ? mediaDataUrls[card.src] : card.src,
         poster:
           card.poster && mediaDataUrls[card.poster]
             ? mediaDataUrls[card.poster]
             : card.poster,
       };
     }
+    if (card.type === 'scenario') {
+      return {
+        ...card,
+        steps: card.steps.map((step) =>
+          step.image && mediaDataUrls[step.image]
+            ? { ...step, image: mediaDataUrls[step.image] }
+            : step,
+        ),
+      };
+    }
+    if (card.type === 'roleplay') {
+      const avatar = card.character?.avatar;
+      return avatar && mediaDataUrls[avatar]
+        ? {
+            ...card,
+            character: { ...card.character, avatar: mediaDataUrls[avatar] },
+          }
+        : card;
+    }
     return card;
   });
 
-  const exportLesson: LessonContent = {
-    ...lesson,
+  const embeddedLesson: LessonContent = {
+    ...prepared.exportLesson,
     cards: embeddedCards,
   };
 
   // Escape `<` so JSON string values like `</script>` cannot terminate the inline script tag
-  const safeCourseJson = JSON.stringify(exportLesson).replace(/</g, '\\u003c');
+  const safeCourseJson = JSON.stringify(embeddedLesson).replace(/</g, '\\u003c');
 
   // Remove external scorm-api.js and content.js script tags for standalone single-file HTML
-  indexHtml = indexHtml.replace(
+  let html = prepared.playerHtml.replace(
     /\s*<script[^>]*src=["']\.\/scorm-api\.js["'][^>]*><\/script>/gi,
     '',
   );
-  indexHtml = indexHtml.replace(
+  html = html.replace(
     /\s*<script[^>]*src=["']\.\/content\.js["'][^>]*><\/script>/gi,
     '',
   );
 
-  const flagsScript =
-    '<script>window.__MM_PLAYER_ONLY__=true;window.__MM_HTML_MODE__=true;</script>';
+  const flagsScript = '<script>window.__MM_HTML_MODE__=true;</script>';
   const courseScript = `<script>window.COURSE=${safeCourseJson};</script>`;
 
-  if (/<head[^>]*>/i.test(indexHtml)) {
-    indexHtml = indexHtml.replace(
+  if (/<head[^>]*>/i.test(html)) {
+    html = html.replace(
       /<head([^>]*)>/i,
       (_match, attrs: string) =>
         `<head${attrs}>\n    ${flagsScript}\n    ${courseScript}`,
     );
   } else {
-    indexHtml = `${flagsScript}\n${courseScript}\n${indexHtml}`;
+    html = `${flagsScript}\n${courseScript}\n${html}`;
   }
 
-  const htmlBlob = new Blob([indexHtml], { type: 'text/html;charset=utf-8' });
-  const fileName = `${exportLesson.id || 'course'}_offline.html`;
-  const url = URL.createObjectURL(htmlBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.click();
-  URL.revokeObjectURL(url);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  return {
+    blob,
+    fileName: prepared.fileNames.offlineHtml,
+    totalBytes: blob.size,
+  };
+}
 
-  return { fileName, totalBytes: htmlBlob.size };
+export async function exportLessonOfflineHtml(
+  lesson: LessonContent,
+  assetMetas: Record<string, MediaAssetMeta>,
+  assets: Record<string, StoredAssetRecord>,
+  lastExportHash?: string,
+): Promise<{
+  fileName: string;
+  totalBytes: number;
+  version: number;
+  exportedAt: string;
+  exportHash: string;
+  versionUnchanged: boolean;
+  versionedLesson: LessonContent;
+}> {
+  const prepared = await prepareLessonForExport(
+    lesson,
+    assetMetas,
+    assets,
+    validateLessonForExport,
+    lastExportHash,
+  );
+  const { blob, fileName, totalBytes } = await buildOfflineHtmlBlob(prepared);
+  triggerBlobDownload(blob, fileName);
+
+  return {
+    fileName,
+    totalBytes,
+    version: prepared.version,
+    exportedAt: prepared.exportedAt,
+    exportHash: prepared.exportHash,
+    versionUnchanged: prepared.versionUnchanged,
+    versionedLesson: prepared.versionedLesson,
+  };
+}
+
+export async function exportLessonBothZip(
+  lesson: LessonContent,
+  assetMetas: Record<string, MediaAssetMeta>,
+  assets: Record<string, StoredAssetRecord>,
+  lastExportHash?: string,
+): Promise<{
+  fileName: string;
+  scormFileName: string;
+  htmlFileName: string;
+  totalBytes: number;
+  version: number;
+  exportedAt: string;
+  exportHash: string;
+  versionUnchanged: boolean;
+  versionedLesson: LessonContent;
+}> {
+  const prepared = await prepareLessonForExport(
+    lesson,
+    assetMetas,
+    assets,
+    validateLessonForExport,
+    lastExportHash,
+  );
+
+  const [scormResult, htmlResult] = await Promise.all([
+    buildScormZipBlob(prepared),
+    buildOfflineHtmlBlob(prepared),
+  ]);
+
+  const bundleZip = new JSZip();
+  bundleZip.file(scormResult.fileName, scormResult.blob, {
+    createFolders: false,
+    compression: 'STORE',
+  });
+  bundleZip.file(htmlResult.fileName, htmlResult.blob, {
+    createFolders: false,
+    compression: 'DEFLATE',
+  });
+
+  const bundleBlob = await bundleZip.generateAsync({ type: 'blob' });
+  const fileName = prepared.fileNames.combinedZip;
+  triggerBlobDownload(bundleBlob, fileName);
+
+  return {
+    fileName,
+    scormFileName: scormResult.fileName,
+    htmlFileName: htmlResult.fileName,
+    totalBytes: bundleBlob.size,
+    version: prepared.version,
+    exportedAt: prepared.exportedAt,
+    exportHash: prepared.exportHash,
+    versionUnchanged: prepared.versionUnchanged,
+    versionedLesson: prepared.versionedLesson,
+  };
 }
