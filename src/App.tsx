@@ -16,12 +16,17 @@ import {
   VideoProgressState,
 } from './types/lesson';
 import { loadLessonContent, prepareLessonCards } from './utils/lessonLoader';
+import { applyKeepTogether, toSingleLineText } from './utils/keepTogether';
 import { buildScenarioAnswerState } from './utils/scenarioUtils';
 import { evaluateOrderingAnswer } from './utils/orderingUtils';
 import { evaluateHotspotAnswer } from './utils/hotspotUtils';
 import { evaluateCategorizeAnswer } from './utils/categorizeUtils';
 import { evaluateNumericAnswer } from './utils/numericUtils';
-import { ScormResumeData, scormService } from './scorm/scormService';
+import {
+  ScormResumeData,
+  scormService,
+  shouldShowScormResumePrompt,
+} from './scorm/scormService';
 import {
   clearHtmlAttempt,
   clearHtmlProgress,
@@ -30,6 +35,7 @@ import {
   loadHtmlProgress,
   saveHtmlLearnerInfo,
   saveHtmlProgress,
+  shouldShowHtmlResumePrompt,
 } from './utils/htmlResultStorage';
 import {
   EditorProject,
@@ -355,16 +361,7 @@ export default function App() {
         } else {
           const savedProgress = loadHtmlProgress(sampleData.id);
           if (savedProgress) {
-            const hasStarted =
-              savedProgress.cardIndex > 0 ||
-              Object.keys(savedProgress.answers ?? {}).length > 0 ||
-              Object.keys(savedProgress.videoProgress ?? {}).length > 0 ||
-              Object.keys(savedProgress.openAnswers ?? {}).length > 0 ||
-              Object.keys(savedProgress.scenarioAnswers ?? {}).length > 0 ||
-              Object.keys(savedProgress.orderingAnswers ?? {}).length > 0 ||
-              Object.keys(savedProgress.hotspotAnswers ?? {}).length > 0 ||
-              Object.keys(savedProgress.categorizeAnswers ?? {}).length > 0 ||
-              Object.keys(savedProgress.numericAnswers ?? {}).length > 0;
+            const hasStarted = shouldShowHtmlResumePrompt(savedProgress);
 
             setPendingResume(null);
             setPendingHtmlEntry(null);
@@ -429,12 +426,7 @@ export default function App() {
           throw sampleError ?? new Error('Không thể tải dữ liệu bài học.');
         }
 
-        if (
-          scormInfo &&
-          (scormInfo.entry === 'resume' ||
-            (scormInfo.lessonStatus === 'incomplete' &&
-              (scormInfo.hasRawSuspendData || scormInfo.hasRawLocation)))
-        ) {
+        if (scormInfo && shouldShowScormResumePrompt(scormInfo)) {
           setPendingResume({ lesson: sampleData, resumeData: scormInfo });
         } else {
           startFresh(sampleData, scormInfo !== null);
@@ -861,7 +853,7 @@ export default function App() {
       <div className="flex min-h-[100dvh] items-center justify-center bg-[#F5F6F8] p-4 sm:p-6">
         <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
           <p className="text-base font-medium text-slate-500">
-            {pendingHtmlResume.lesson.title}
+            {applyKeepTogether(toSingleLineText(pendingHtmlResume.lesson.title))}
           </p>
           <p className="mt-1 text-base font-semibold text-slate-700">
             {pendingHtmlResume.progress.learnerName} ·{' '}
@@ -933,13 +925,15 @@ export default function App() {
                 className="truncate text-xl font-bold leading-snug"
                 style={{ color: accentColor }}
               >
-                {pendingHtmlEntry.title}
+                {applyKeepTogether(toSingleLineText(pendingHtmlEntry.title))}
               </h1>
             </div>
           </div>
 
           <p className="text-base leading-relaxed text-slate-600">
-            Nhập họ tên và mã nhân viên để bắt đầu bài học và ghi nhận kết quả.
+            {applyKeepTogether(
+              'Nhập họ tên và mã nhân viên để bắt đầu bài học và ghi nhận kết quả.',
+            )}
           </p>
 
           <div className="mt-5 flex flex-col gap-4">
@@ -965,7 +959,8 @@ export default function App() {
 
             <label className="block">
               <span className="mb-1.5 block text-base font-semibold text-slate-800">
-                Mã nhân viên <span className="text-[#C8102E]">*</span>
+                {applyKeepTogether('Mã nhân viên')}{' '}
+                <span className="text-[#C8102E]">*</span>
               </span>
               <input
                 type="text"

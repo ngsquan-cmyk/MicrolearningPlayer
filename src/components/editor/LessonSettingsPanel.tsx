@@ -130,11 +130,14 @@ export function LessonSettingsPanel({
         <label className="block text-base font-semibold text-slate-900">
           Tên bài học
         </label>
-        <input
-          type="text"
+        <RichTextarea
+          minRows={1}
+          maxRows={3}
+          showToolbar={false}
           value={lesson.title}
-          onChange={(e) => onChange({ ...lesson, title: e.target.value })}
-          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 focus:border-[#0068B8] focus:outline-none"
+          onChange={(next) => onChange({ ...lesson, title: next })}
+          ariaLabel="Tên bài học"
+          className="mt-1.5"
         />
       </div>
 

@@ -14,6 +14,7 @@ import {
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { RichText } from '../RichText';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
 import {
   computeBranchingCorrectStats,
@@ -257,8 +258,13 @@ export function ScenarioCard({
   const summaryPercent = stats.rawPercent;
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <CardHeader title={card.title} points={maxPoints} className="mb-4" />
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <CardHeader
+        title={card.title}
+        variant="content"
+        points={maxPoints}
+        className="mb-4"
+      />
 
       {!isCompleted && currentStep && (
         <div className="flex flex-col gap-4">
@@ -278,7 +284,9 @@ export function ScenarioCard({
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-[1em] leading-relaxed text-slate-900">
+          <div
+            className={`rounded-xl border border-slate-200 bg-slate-50 p-4 text-slate-900 ${CARD_TYPOGRAPHY.body}`}
+          >
             <RichText text={currentStep.situation} />
           </div>
 
@@ -343,7 +351,7 @@ export function ScenarioCard({
                     >
                       {CHOICE_LABELS[dispIdx] ?? dispIdx + 1}
                     </span>
-                    <span className="min-w-0 flex-1 break-words text-[0.98em] font-medium leading-snug">
+                    <span className={`min-w-0 flex-1 break-words font-medium ${CARD_TYPOGRAPHY.body}`}>
                       <RichText text={choice.text} inline />
                     </span>
                     {locked && isPicked && <LevelIcon level={choice.level} />}
@@ -371,7 +379,7 @@ export function ScenarioCard({
               {selectedChoice.feedback && (
                 <RichText
                   text={selectedChoice.feedback}
-                  className="mt-2 text-[0.95em] leading-relaxed text-slate-800"
+                  className={`mt-2 text-slate-800 ${CARD_TYPOGRAPHY.body}`}
                 />
               )}
 

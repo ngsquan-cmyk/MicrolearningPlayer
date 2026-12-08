@@ -15,7 +15,9 @@ import {
 } from '../../types/lesson';
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { RichText } from '../RichText';
+import { applyKeepTogether } from '../../utils/keepTogether';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
 import {
   computeBranchingCorrectStats,
@@ -115,8 +117,10 @@ export function RoleplayCard({
   const path = answerState?.path ?? [];
   const isCompleted = Boolean(answerState?.completed);
 
-  const characterName = card.character?.name?.trim() || 'Khách hàng';
-  const characterRole = card.character?.role?.trim() || '';
+  const characterName = applyKeepTogether(
+    card.character?.name?.trim() || 'Khách hàng',
+  );
+  const characterRole = applyKeepTogether(card.character?.role?.trim() || '');
   const avatarColor = card.character?.avatarColor || '#0068B8';
   const avatarUrl = useResolvedMediaUrl(card.character?.avatar);
 
@@ -299,12 +303,12 @@ export function RoleplayCard({
   const summaryPercent = stats.rawPercent;
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 @lg:p-7 shadow-sm">
+    <article className={`${CARD_TYPOGRAPHY.cardSurface} overflow-hidden`}>
       <CardHeader
         title={card.title}
+        variant="content"
         points={maxPoints}
         className="mb-3.5"
-        titleClassName="text-[1.18em] @lg:text-[1.32em] font-bold leading-snug"
       />
 
       {/* Character Header */}
@@ -394,8 +398,10 @@ export function RoleplayCard({
                 bgColor={avatarColor}
                 size="sm"
               />
-              <div className="min-w-0 max-w-[85%] break-words rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-[0.98em] leading-relaxed text-slate-900 shadow-2xs">
-                <p className="mb-0.5 text-[0.76em] font-bold text-slate-500">
+              <div
+                className={`min-w-0 max-w-[85%] break-words rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 shadow-2xs ${CARD_TYPOGRAPHY.body}`}
+              >
+                <p className="mb-0.5 text-[0.7647em] font-bold text-slate-500">
                   {characterName}
                 </p>
                 <RichText text={currentStep.situation} />
@@ -407,10 +413,10 @@ export function RoleplayCard({
               <>
                 <div className="flex min-w-0 justify-end">
                   <div
-                    className="min-w-0 max-w-[85%] break-words rounded-2xl rounded-br-sm px-3.5 py-2.5 text-[0.96em] leading-relaxed text-white shadow-2xs"
+                    className={`min-w-0 max-w-[85%] break-words rounded-2xl rounded-br-sm px-3.5 py-2.5 text-white shadow-2xs ${CARD_TYPOGRAPHY.body}`}
                     style={{ backgroundColor: 'var(--color-accent)' }}
                   >
-                    <p className="mb-0.5 text-[0.74em] font-semibold text-white/80">
+                    <p className="mb-0.5 text-[0.7647em] font-semibold text-white/80">
                       Bạn
                     </p>
                     <RichText text={selectedChoice.text} />
@@ -425,8 +431,10 @@ export function RoleplayCard({
                       bgColor={avatarColor}
                       size="sm"
                     />
-                    <div className="min-w-0 max-w-[85%] break-words rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-[0.96em] leading-relaxed text-slate-900 shadow-2xs">
-                      <p className="mb-0.5 text-[0.76em] font-bold text-slate-500">
+                    <div
+                      className={`min-w-0 max-w-[85%] break-words rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-slate-900 shadow-2xs ${CARD_TYPOGRAPHY.body}`}
+                    >
+                      <p className="mb-0.5 text-[0.7647em] font-bold text-slate-500">
                         {characterName} đáp lại
                       </p>
                       <RichText text={selectedChoice.reply} />
@@ -463,7 +471,7 @@ export function RoleplayCard({
           {/* Reply choices (2-3) — shown immediately after clicking "Tôi đã nói xong" */}
           {!selectedChoice && !needsSpeakAloudGate && (
             <div className="flex min-w-0 flex-col gap-2" role="radiogroup">
-              <p className="text-[0.82em] font-semibold text-slate-600">
+              <p className={`font-semibold ${CARD_TYPOGRAPHY.instruction}`}>
                 Chọn câu trả lời của bạn:
               </p>
               {displayOrder.map((origIdx, dispIdx) => {
@@ -481,7 +489,7 @@ export function RoleplayCard({
                     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-[0.84em] font-bold text-slate-700">
                       {CHOICE_LABELS[dispIdx] ?? dispIdx + 1}
                     </span>
-                    <span className="min-w-0 flex-1 break-words text-[0.95em] font-medium leading-snug">
+                    <span className={`min-w-0 flex-1 break-words font-medium ${CARD_TYPOGRAPHY.body}`}>
                       <RichText text={choice.text} inline />
                     </span>
                   </button>

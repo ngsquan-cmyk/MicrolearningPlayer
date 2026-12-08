@@ -15,6 +15,8 @@ import {
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { CardHeader } from './CardHeader';
 import { RichText } from '../RichText';
+import { applyKeepTogether } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import { ImageLightbox } from './ImageLightbox';
 import {
   areAllCategorizeItemsPlaced,
@@ -197,18 +199,20 @@ export function CategorizeCard({
       : 'grid-cols-1 @lg:grid-cols-2';
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-3.5 @lg:p-7 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.question}
+        variant="question"
         points={maxPoints}
         className="mb-3 @lg:mb-4"
-        titleClassName="text-[1.18em] @lg:text-[1.36em] font-bold leading-snug"
         instruction={
           !isSubmitted ? (
-            <p className="mt-1.5 text-[0.88em] leading-snug text-slate-600">
-              {card.instruction?.trim()
-                ? card.instruction.trim()
-                : 'Kéo thả mục vào nhóm phù hợp, hoặc chạm chọn mục rồi chạm vào nhóm.'}
+            <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
+              {card.instruction?.trim() ? (
+                <RichText text={card.instruction.trim()} inline />
+              ) : (
+                'Kéo thả mục vào nhóm phù hợp, hoặc chạm chọn mục rồi chạm vào nhóm.'
+              )}
             </p>
           ) : undefined
         }
@@ -223,7 +227,11 @@ export function CategorizeCard({
           <span className="min-w-0 flex-1 font-medium">
             Đang chọn:{' '}
             <strong>
-              {selectedItem.text.trim() || `Mục #${(selectedItemIdx ?? 0) + 1}`}
+              {selectedItem.text.trim() ? (
+                <RichText text={selectedItem.text.trim()} inline />
+              ) : (
+                `Mục #${(selectedItemIdx ?? 0) + 1}`
+              )}
             </strong>{' '}
             – chạm vào nhóm bên dưới để xếp.
           </span>
@@ -362,7 +370,7 @@ export function CategorizeCard({
                 className={`flex min-h-[44px] items-center justify-between gap-2 border-b border-slate-200/80 px-3 py-2 ${accent.split(' ').slice(1).join(' ')}`}
               >
                 <h3 className="min-w-0 flex-1 break-words text-[0.94em] font-bold leading-snug">
-                  {groupName.trim() || `Nhóm ${gIdx + 1}`}
+                  {applyKeepTogether(groupName.trim() || `Nhóm ${gIdx + 1}`)}
                 </h3>
                 <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-xs font-bold tabular-nums text-slate-700">
                   {groupItemIndices.length}
@@ -426,7 +434,9 @@ export function CategorizeCard({
                         >
                           {wasCorrect
                             ? 'Đúng'
-                            : `Sai – bạn đã xếp vào "${oldGroupName}" (đã chuyển về nhóm đúng)`}
+                            : applyKeepTogether(
+                                `Sai – bạn đã xếp vào "${oldGroupName}" (đã chuyển về nhóm đúng)`,
+                              )}
                         </p>
                       </div>
                     );

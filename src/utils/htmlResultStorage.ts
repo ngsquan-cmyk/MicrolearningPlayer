@@ -4,6 +4,7 @@ import {
   HtmlProgressRecord,
   OpenQuestionAnswerState,
 } from '../types/lesson';
+import { toSingleLineText } from './keepTogether';
 
 // 32-character uppercase + digits alphabet excluding ambiguous O, 0, I, 1
 export const VERIFICATION_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -255,7 +256,7 @@ export function buildFilledGoogleFormUrl(
     '{{HOTEN}}': encodeURIComponent(attempt.learnerName),
     '{{MANV}}': encodeURIComponent(attempt.employeeId),
     '{{MABAI}}': encodeURIComponent(attempt.lessonId),
-    '{{TENBAI}}': encodeURIComponent(lessonTitle),
+    '{{TENBAI}}': encodeURIComponent(toSingleLineText(lessonTitle)),
     '{{DIEM}}': encodeURIComponent(String(attempt.scorePercent)),
     '{{KETQUA}}': encodeURIComponent(attempt.passed ? 'Đạt' : 'Chưa đạt'),
     '{{NGAY}}': encodeURIComponent(attempt.completedAtIso),
@@ -277,7 +278,65 @@ export function formatCopyResultLine(
   lessonTitle: string,
 ): string {
   const resultLabel = attempt.passed ? 'Đạt' : 'Chưa đạt';
-  return `${attempt.learnerName} – ${attempt.employeeId} – ${lessonTitle} – ${attempt.scorePercent}% – ${resultLabel} – ${attempt.completedAtDisplay} – ${attempt.verificationCode}`;
+  return `${attempt.learnerName} – ${attempt.employeeId} – ${toSingleLineText(lessonTitle)} – ${attempt.scorePercent}% – ${resultLabel} – ${attempt.completedAtDisplay} – ${attempt.verificationCode}`;
+}
+
+/**
+ * Chỉ hiện hộp "Tiếp tục bài học?" (bản HTML offline) khi vị trí đã lưu > thẻ 1
+ * hoặc học viên đã có câu trả lời; đang ở thẻ 1 và chưa làm gì thì vào thẳng bài.
+ */
+export function shouldShowHtmlResumePrompt(
+  progress: HtmlProgressRecord | null,
+): boolean {
+  if (!progress) return false;
+  if (progress.cardIndex > 0) return true;
+  if (Object.keys(progress.answers ?? {}).length > 0) return true;
+  if (
+    Object.values(progress.openAnswers ?? {}).some(
+      (a) => a.submitted || Boolean(a.response?.trim()),
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(progress.scenarioAnswers ?? {}).some(
+      (a) => a.completed || (a.path?.length ?? 0) > 0,
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(progress.orderingAnswers ?? {}).some((a) =>
+      Boolean(a.submitted),
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(progress.hotspotAnswers ?? {}).some(
+      (a) =>
+        a.completed ||
+        (a.foundIndices?.length ?? 0) > 0 ||
+        (a.wrongTaps ?? 0) > 0,
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(progress.categorizeAnswers ?? {}).some(
+      (a) => a.submitted || (a.assignments ?? []).some((g) => g >= 0),
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(progress.numericAnswers ?? {}).some(
+      (a) => a.submitted || Boolean(a.rawInput?.trim()),
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function getAttemptStorageKey(lessonId: string): string {

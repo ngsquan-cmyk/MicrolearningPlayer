@@ -96,6 +96,7 @@ export interface StepsCardData {
 
 export interface McqCardData {
   type: 'mcq';
+  context?: string;
   question: string;
   options: string[];
   optionFeedback?: string[];
@@ -113,6 +114,7 @@ export interface McqCardData {
 export interface McqMultiCardData {
   type: 'mcq_multi';
   variant?: 'multi' | 'true_false';
+  context?: string;
   question: string;
   options: string[];
   answers: number[];
@@ -129,6 +131,7 @@ export interface McqMultiCardData {
 export interface OpenQuestionCardData {
   type: 'open_question';
   id?: string;
+  context?: string;
   question: string;
   hint: string;
   criteria: string[];
@@ -214,6 +217,7 @@ export interface RoleplayCardData {
 
 export interface OrderingCardData {
   type: 'ordering';
+  context?: string;
   question: string;
   items: string[]; // 3–8 bước nhập theo ĐÚNG thứ tự
   explain?: string;
@@ -275,6 +279,7 @@ export type NumericToleranceType = 'absolute' | 'percent';
 
 export interface NumericCardData {
   type: 'numeric';
+  context?: string;
   question: string;
   instruction?: string; // hướng dẫn ngắn (tùy chọn)
   answer: number;
@@ -409,6 +414,7 @@ export interface NumericAnswerState {
 
 export interface WrongAnswerDetail {
   cardIndex: number;
+  context?: string;
   question: string;
   selectedOptionText: string;
   correctOptionText: string;

@@ -13,6 +13,8 @@ import {
 } from '../../types/lesson';
 import { RichText } from '../RichText';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
+import { applyKeepTogether } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface SummaryCardProps {
   card: SummaryCardData;
@@ -56,15 +58,17 @@ export function SummaryCard({
 
   if (showReview) {
     return (
-      <article className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-        <div className="mb-5 border-b border-slate-200 pb-4">
+      <article className="flex h-full min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-4 @lg:p-8 shadow-sm">
+        <div className="mb-4 @lg:mb-5 border-b border-slate-200 pb-4">
           <h2
-            className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
+            className={`text-balance ${CARD_TYPOGRAPHY.contentTitle}`}
             style={{ color: 'var(--color-accent)' }}
           >
             Xem lại câu sai ({wrongAnswers.length})
           </h2>
-          <p className="mt-1 text-[0.92em] text-slate-600">{lessonTitle}</p>
+          <p className={`mt-1 ${CARD_TYPOGRAPHY.instruction}`}>
+            <RichText text={lessonTitle} inline />
+          </p>
         </div>
 
         <div className="flex flex-1 flex-col gap-4">
@@ -73,12 +77,17 @@ export function SummaryCard({
               key={item.cardIndex}
               className="rounded-xl border border-slate-200 bg-slate-50 p-4 @lg:p-5"
             >
-              <p className="mb-1 text-[0.86em] font-medium text-slate-500">
+              <p className={`mb-1 ${CARD_TYPOGRAPHY.pointsBadge} !text-slate-500`}>
                 Câu sai {idx + 1} · Thẻ {item.cardIndex + 1}
               </p>
+              {item.context?.trim() && (
+                <div className="mb-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+                  <RichText text={item.context} className={CARD_TYPOGRAPHY.context} />
+                </div>
+              )}
               <RichText
                 text={item.question}
-                className="text-[1.06em] font-bold leading-snug text-slate-900"
+                className={`font-bold text-slate-900 leading-[1.3] text-[1em] @lg:text-[1.0588em]`}
               />
 
               <div className="mt-4 flex flex-col gap-2.5 text-[0.96em]">
@@ -129,7 +138,7 @@ export function SummaryCard({
   }
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <div className="flex flex-col items-center text-center">
         <div
           className={`mb-4 flex h-16 w-16 items-center justify-center rounded-2xl ${
@@ -151,12 +160,12 @@ export function SummaryCard({
           )}
         </div>
 
-        <p className="text-[0.88em] font-medium text-slate-500">Tổng kết bài học</p>
+        <p className={CARD_TYPOGRAPHY.instruction}>Tổng kết bài học</p>
         <h2
-          className="mt-1 text-[1.42em] @lg:text-[1.68em] font-bold leading-snug"
+          className={`mt-1 text-balance whitespace-pre-line ${CARD_TYPOGRAPHY.contentTitle}`}
           style={{ color: 'var(--color-accent)' }}
         >
-          {lessonTitle}
+          <RichText text={lessonTitle} inline />
         </h2>
 
         {totalPoints > 0 ? (
@@ -246,7 +255,7 @@ export function SummaryCard({
                 style={{ backgroundColor: 'var(--color-primary)' }}
               >
                 <ExternalLink className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span>Gửi kết quả cho quản lý</span>
+                <span>{applyKeepTogether('Gửi kết quả cho quản lý')}</span>
               </button>
             )}
 
@@ -255,7 +264,9 @@ export function SummaryCard({
                 role="status"
                 className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-base font-medium text-[#53833A]"
               >
-                Đã mở form lúc {htmlAttempt.lastFormOpenedTime}. Nếu form không mở được, hãy chụp màn hình này gửi quản lý.
+                {applyKeepTogether(
+                  `Đã mở form lúc ${htmlAttempt.lastFormOpenedTime}. Nếu form không mở được, hãy chụp màn hình này gửi quản lý.`,
+                )}
               </p>
             )}
 

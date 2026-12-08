@@ -10,6 +10,7 @@ import {
   getNumericMaxDiff,
   parseVietnameseNumber,
 } from '../../utils/numericUtils';
+import { LONG_QUESTION_HINT, isLongQuestion } from '../../utils/typography';
 import { RichTextarea } from './RichTextarea';
 
 interface NumericInspectorProps {
@@ -67,6 +68,25 @@ export function NumericInspector({
     <>
       <div>
         <label className="block text-base font-semibold text-slate-900">
+          Bối cảnh (không bắt buộc)
+        </label>
+        <RichTextarea
+          minRows={2}
+          value={card.context ?? ''}
+          onChange={(next) =>
+            onUpdateCard({
+              ...card,
+              context: next.trim() ? next : undefined,
+            })
+          }
+          ariaLabel="Bối cảnh câu hỏi tính nhanh"
+          placeholder="Mô tả tình huống, số liệu hoặc thông tin nền trước câu hỏi..."
+          className="mt-1.5"
+        />
+      </div>
+
+      <div>
+        <label className="block text-base font-semibold text-slate-900">
           Câu hỏi tính nhanh
         </label>
         <RichTextarea
@@ -75,6 +95,11 @@ export function NumericInspector({
           onChange={(next) => onUpdateCard({ ...card, question: next })}
           className="mt-1.5"
         />
+        {isLongQuestion(card.question) && (
+          <p className="mt-1.5 text-sm font-medium text-amber-700">
+            {LONG_QUESTION_HINT}
+          </p>
+        )}
       </div>
 
       <div>

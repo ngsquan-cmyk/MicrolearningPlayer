@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { ListCardData } from '../../types/lesson';
 import { RichText } from '../RichText';
+import { applyKeepTogether } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface ListCardProps {
   card: ListCardData;
@@ -52,15 +54,15 @@ export function ListCard({ card }: ListCardProps) {
   const smallLabel = card.label?.trim();
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <div className="mb-5">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <div className="mb-4 @lg:mb-5">
         {smallLabel && (
-          <p className="mb-1 text-[0.8em] font-medium text-slate-500">
-            {smallLabel}
+          <p className={`mb-1 ${CARD_TYPOGRAPHY.pointsBadge} !text-slate-500`}>
+            {applyKeepTogether(smallLabel)}
           </p>
         )}
         <h2
-          className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
+          className={`text-balance whitespace-pre-line ${CARD_TYPOGRAPHY.contentTitle}`}
           style={{ color: 'var(--color-accent)' }}
         >
           <RichText text={card.title} inline />
@@ -83,7 +85,7 @@ export function ListCard({ card }: ListCardProps) {
               <div className="min-w-0 flex-1 pt-1">
                 <RichText
                   text={item.text}
-                  className="text-[1em] leading-relaxed text-slate-800"
+                  className={`text-slate-800 ${CARD_TYPOGRAPHY.body}`}
                 />
               </div>
             </li>

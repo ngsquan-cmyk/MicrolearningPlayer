@@ -16,6 +16,7 @@ import {
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { CardHeader } from './CardHeader';
 import { RichText } from '../RichText';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import {
   clampHotspotCoord,
   clampHotspotRadius,
@@ -252,17 +253,19 @@ export function HotspotCard({
       : null;
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-3.5 @lg:p-7 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.title}
+        variant="question"
         points={maxPoints}
         className="mb-3 @lg:mb-4"
-        titleClassName="text-[1.18em] @lg:text-[1.36em] font-bold leading-snug"
         instruction={
-          <p className="mt-1.5 text-[0.88em] leading-snug text-slate-600">
-            {card.instruction?.trim()
-              ? card.instruction.trim()
-              : 'Chạm trực tiếp vào các vị trí có lỗi trên ảnh.'}
+          <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
+            {card.instruction?.trim() ? (
+              <RichText text={card.instruction.trim()} inline />
+            ) : (
+              'Chạm trực tiếp vào các vị trí có lỗi trên ảnh.'
+            )}
           </p>
         }
       />
@@ -535,10 +538,13 @@ export function HotspotCard({
             {activeZone && (foundSet.has(activeZone.index) || isCompleted) && (
               <div className="rounded-xl bg-white px-3.5 py-2.5 text-sm text-slate-800">
                 <p className="font-bold text-slate-900">
-                  Lỗi #{activeZone.index + 1}: {activeZone.zone.name}
+                  Lỗi #{activeZone.index + 1}:{' '}
+                  <RichText text={activeZone.zone.name} inline />
                 </p>
                 {activeZone.zone.explain?.trim() && (
-                  <p className="mt-0.5 text-slate-600">{activeZone.zone.explain}</p>
+                  <p className="mt-0.5 text-slate-600">
+                    <RichText text={activeZone.zone.explain} inline />
+                  </p>
                 )}
               </div>
             )}

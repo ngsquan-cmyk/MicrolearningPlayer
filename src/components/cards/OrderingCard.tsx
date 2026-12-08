@@ -15,6 +15,7 @@ import {
   getValidOrderingOrder,
 } from '../../utils/orderingUtils';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface OrderingCardProps {
   card: OrderingCardData;
@@ -159,15 +160,16 @@ export function OrderingCard({
     correctCount > 0;
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-3 @lg:p-7 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.question}
+        context={card.context}
+        variant="question"
         points={maxPoints}
         className="mb-4 @lg:mb-5"
-        titleClassName="text-[1.18em] @lg:text-[1.36em] font-bold leading-snug"
         instruction={
           !isSubmitted ? (
-            <p className="mt-2 text-[0.88em] leading-snug text-slate-600">
+            <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
               Sắp xếp các bước từ trên xuống dưới (kéo hoặc bấm ▲▼), rồi bấm Kiểm tra.
             </p>
           ) : undefined
@@ -235,7 +237,7 @@ export function OrderingCard({
 
               {/* Cột chữ: flex-1, min-w-0, xuống dòng theo từ (không break-all) */}
               <div className="min-w-0 flex-1">
-                <p className="break-normal [overflow-wrap:break-word] text-[1em] font-medium leading-snug">
+                <p className={`break-normal [overflow-wrap:break-word] font-medium ${CARD_TYPOGRAPHY.body}`}>
                   <RichText text={text} inline />
                 </p>
                 {isSubmitted && !isStepCorrect && (

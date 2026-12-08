@@ -4,6 +4,7 @@ import { McqAnswerState, McqMultiCardData } from '../../types/lesson';
 import { RichText } from '../RichText';
 import { stripRichTextMarkers } from '../../utils/richText';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface McqMultiCardProps {
   card: McqMultiCardData;
@@ -56,13 +57,15 @@ export function McqMultiCard({
   };
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.question}
+        context={card.context}
+        variant="question"
         points={card.points ?? 1}
         instruction={
           !isTrueFalse && !isAnswered ? (
-            <p className="mt-2 text-[0.9em] text-slate-600">
+            <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
               Chọn tất cả đáp án đúng rồi bấm Kiểm tra đáp án.
             </p>
           ) : undefined
@@ -135,7 +138,7 @@ export function McqMultiCard({
                 )}
               </span>
 
-              <span className="min-w-0 flex-1 text-[1em] leading-snug font-medium">
+              <span className={`min-w-0 flex-1 font-medium ${CARD_TYPOGRAPHY.body}`}>
                 <RichText text={optionText} inline />
               </span>
 
@@ -210,7 +213,7 @@ export function McqMultiCard({
           {card.explain && (
             <RichText
               text={card.explain}
-              className="mt-2 text-[0.96em] leading-relaxed text-slate-800"
+              className={`mt-2 text-slate-800 ${CARD_TYPOGRAPHY.body}`}
             />
           )}
         </div>

@@ -6,6 +6,7 @@ interface RichTextareaProps {
   onChange: (nextValue: string) => void;
   placeholder?: string;
   minRows?: number;
+  maxRows?: number;
   className?: string;
   showToolbar?: boolean;
   ariaLabel?: string;
@@ -16,6 +17,7 @@ export function RichTextarea({
   onChange,
   placeholder,
   minRows = 2,
+  maxRows,
   className = '',
   showToolbar = true,
   ariaLabel,
@@ -26,8 +28,17 @@ export function RichTextarea({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, minRows * 26 + 18)}px`;
-  }, [minRows]);
+    const minHeight = minRows * 26 + 18;
+    const desired = Math.max(el.scrollHeight, minHeight);
+    if (maxRows !== undefined && maxRows > 0) {
+      const maxHeight = Math.max(maxRows, minRows) * 26 + 18;
+      el.style.height = `${Math.min(desired, maxHeight)}px`;
+      el.style.overflowY = desired > maxHeight ? 'auto' : 'hidden';
+    } else {
+      el.style.height = `${desired}px`;
+      el.style.overflowY = 'hidden';
+    }
+  }, [minRows, maxRows]);
 
   useLayoutEffect(() => {
     adjustHeight();

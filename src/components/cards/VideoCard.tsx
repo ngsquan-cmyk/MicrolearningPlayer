@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { VideoCardData, VideoProgressState } from '../../types/lesson';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { RichText } from '../RichText';
 
@@ -309,12 +310,12 @@ export function VideoCard({
   const showControls = !isPlaying || isScrubbing || controlsVisible;
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-4 @lg:p-8 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.title}
+        variant="content"
         inlineTitle
         className="mb-4"
-        titleClassName="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
         topLeft={
           mustWatch ? (
             isCompleted ? (

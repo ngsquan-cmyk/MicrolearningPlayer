@@ -3,6 +3,7 @@ import { McqAnswerState, McqCardData } from '../../types/lesson';
 import { RichText } from '../RichText';
 import { stripRichTextMarkers } from '../../utils/richText';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface McqCardProps {
   card: McqCardData;
@@ -17,8 +18,13 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
   const isCorrect = answerState?.isCorrect ?? false;
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <CardHeader title={card.question} points={card.points ?? 1} />
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <CardHeader
+        title={card.question}
+        context={card.context}
+        variant="question"
+        points={card.points ?? 1}
+      />
 
       <div
         className="flex flex-col gap-3"
@@ -74,7 +80,7 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
                 {OPTION_LABELS[idx] ?? idx + 1}
               </span>
 
-              <span className="min-w-0 flex-1 text-[1em] leading-snug font-medium">
+              <span className={`min-w-0 flex-1 font-medium ${CARD_TYPOGRAPHY.body}`}>
                 <RichText text={optionText} inline />
               </span>
 
@@ -138,7 +144,7 @@ export function McqCard({ card, answerState, onSelectOption }: McqCardProps) {
             return (
               <RichText
                 text={feedbackText}
-                className="mt-2 text-[0.96em] leading-relaxed text-slate-800"
+                className={`mt-2 text-slate-800 ${CARD_TYPOGRAPHY.body}`}
               />
             );
           })()}

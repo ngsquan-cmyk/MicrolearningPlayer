@@ -10,6 +10,7 @@ import {
   filterVisibleCategorizeCard,
 } from './categorizeUtils';
 import { validateGoogleFormUrl } from './htmlResultStorage';
+import { toSingleLineText } from './keepTogether';
 import {
   PreparedExportBundle,
   collectReferencedMediaPaths,
@@ -967,9 +968,9 @@ export async function buildScormZipBlob(
   </metadata>
   <organizations default="ORG1">
     <organization identifier="ORG1">
-      <title>${escapeXml(prepared.exportLesson.title)}</title>
+      <title>${escapeXml(toSingleLineText(prepared.exportLesson.title))}</title>
       <item identifier="ITEM1" identifierref="RES1">
-        <title>${escapeXml(prepared.exportLesson.title)}</title>
+        <title>${escapeXml(toSingleLineText(prepared.exportLesson.title))}</title>
       </item>
     </organization>
   </organizations>

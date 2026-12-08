@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Check, RotateCw } from 'lucide-react';
 import { FlipCardData } from '../../types/lesson';
 import { RichText } from '../RichText';
+import { applyKeepTogether } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface FlipCardProps {
   card: FlipCardData;
@@ -25,11 +27,11 @@ export function FlipCard({ card }: FlipCardProps) {
   );
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <div className="mb-4 @lg:mb-5 flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0 flex-1">
           <h2
-            className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
+            className={`text-balance whitespace-pre-line ${CARD_TYPOGRAPHY.contentTitle}`}
             style={{ color: 'var(--color-accent)' }}
           >
             <RichText text={card.title} inline />
@@ -37,11 +39,11 @@ export function FlipCard({ card }: FlipCardProps) {
           {card.instruction?.trim() && (
             <RichText
               text={card.instruction}
-              className="mt-1.5 text-[0.9em] text-slate-600"
+              className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}
             />
           )}
         </div>
-        <span className="shrink-0 text-[0.88em] font-medium tabular-nums text-slate-500">
+        <span className={`shrink-0 tabular-nums ${CARD_TYPOGRAPHY.pointsBadge} !text-slate-500`}>
           Đã lật {everFlippedCount}/{card.items.length}
         </span>
       </div>
@@ -74,16 +76,16 @@ export function FlipCard({ card }: FlipCardProps) {
                   <div className={hasBeenFlipped ? 'min-w-0 pr-7' : 'min-w-0'}>
                     {smallLabel && (
                       <p className="mb-1 text-[0.8em] font-medium text-slate-500">
-                        {smallLabel}
+                        {applyKeepTogether(smallLabel)}
                       </p>
                     )}
                     <RichText
                       text={item.front}
-                      className="text-[1.08em] font-bold leading-snug text-slate-900"
+                      className={`font-bold text-slate-900 ${CARD_TYPOGRAPHY.body}`}
                     />
                   </div>
                   {!hasBeenFlipped && (
-                    <span className="mt-3 inline-flex items-center gap-1.5 text-[0.82em] font-medium text-slate-500">
+                    <span className={`mt-3 inline-flex items-center gap-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
                       <span aria-hidden="true">👆</span>
                       <span>Chạm để xem</span>
                       <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -93,7 +95,7 @@ export function FlipCard({ card }: FlipCardProps) {
 
                 {/* Back Face */}
                 <div
-                  className="flip-face flip-face-back relative [grid-area:1/1] flex flex-col justify-center rounded-2xl border p-5 @lg:p-6 text-white"
+                  className="flip-face flip-face-back relative [grid-area:1/1] flex flex-col justify-center rounded-2xl border p-4 @lg:p-6 text-white"
                   style={{
                     backgroundColor: 'var(--color-accent)',
                     borderColor: 'var(--color-accent)',
@@ -107,14 +109,14 @@ export function FlipCard({ card }: FlipCardProps) {
                   </span>
                   <div className="min-w-0 pr-7">
                     {smallLabel && (
-                      <p className="mb-1 text-[0.8em] font-medium text-blue-100">
-                        {smallLabel}
+                      <p className="mb-1 text-[0.7647em] font-medium text-blue-100">
+                        {applyKeepTogether(smallLabel)}
                       </p>
                     )}
                     <RichText
                       text={item.back}
                       onDark
-                      className="text-[1em] leading-relaxed text-white"
+                      className={`text-white ${CARD_TYPOGRAPHY.body}`}
                     />
                   </div>
                 </div>

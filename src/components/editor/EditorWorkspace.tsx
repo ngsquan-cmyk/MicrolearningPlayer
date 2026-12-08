@@ -52,6 +52,7 @@ import {
 import { prepareLessonCards } from '../../utils/lessonLoader';
 import { formatFileSize } from '../../utils/mediaProcessor';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
+import { toSingleLineText } from '../../utils/keepTogether';
 import {
   evaluateCategorizeAnswer,
   filterVisibleCategorizeCard,
@@ -162,14 +163,20 @@ function getCardPreviewTitle(card: LessonCard): string {
     case 'hotspot':
     case 'scenario':
     case 'roleplay':
-      return stripRichTextMarkers(card.title ?? '') || '(Chưa có tiêu đề)';
+      return (
+        toSingleLineText(stripRichTextMarkers(card.title ?? '')) ||
+        '(Chưa có tiêu đề)'
+      );
     case 'mcq':
     case 'mcq_multi':
     case 'open_question':
     case 'ordering':
     case 'categorize':
     case 'numeric':
-      return stripRichTextMarkers(card.question ?? '') || '(Chưa có câu hỏi)';
+      return (
+        toSingleLineText(stripRichTextMarkers(card.question ?? '')) ||
+        '(Chưa có câu hỏi)'
+      );
     case 'summary':
       return 'Tổng kết bài học';
   }
@@ -1335,7 +1342,7 @@ export function EditorWorkspace({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-lg font-bold text-slate-900">
-                  {lesson.title || 'Bài học chưa đặt tên'}
+                  {toSingleLineText(lesson.title) || 'Bài học chưa đặt tên'}
                 </h1>
               </div>
               <p className="text-base text-slate-500 flex flex-wrap items-center gap-2">

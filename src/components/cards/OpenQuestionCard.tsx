@@ -6,6 +6,7 @@ import {
 } from '../../types/lesson';
 import { RichText } from '../RichText';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface OpenQuestionCardProps {
   card: OpenQuestionCardData;
@@ -56,8 +57,12 @@ export function OpenQuestionCard({
   };
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <CardHeader title={card.question} />
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <CardHeader
+        title={card.question}
+        context={card.context}
+        variant="question"
+      />
 
       <div className="flex flex-col gap-2.5">
         <label className="sr-only" htmlFor="open-question-input">
@@ -72,7 +77,7 @@ export function OpenQuestionCard({
           value={currentText}
           onChange={(e) => setDraft(e.target.value.slice(0, maxChars))}
           placeholder={`Nhập câu trả lời của bạn (tối thiểu ${minChars} ký tự, tối đa ${maxChars} ký tự)...`}
-          className={`w-full resize-y rounded-xl border-2 p-3.5 text-[1em] leading-relaxed transition-colors focus:outline-none ${
+          className={`w-full resize-y rounded-xl border-2 p-3.5 transition-colors focus:outline-none ${CARD_TYPOGRAPHY.body} ${
             isSubmitted
               ? 'border-emerald-300 bg-emerald-50/40 text-slate-800 cursor-not-allowed'
               : 'border-slate-300 bg-slate-50 text-slate-900 focus:border-[#0068B8] focus:bg-white'
@@ -138,7 +143,7 @@ export function OpenQuestionCard({
               </div>
               <RichText
                 text={card.hint}
-                className="mt-2 text-[0.96em] leading-relaxed text-slate-800"
+                className={`mt-2 text-slate-800 ${CARD_TYPOGRAPHY.body}`}
               />
             </div>
           )}
@@ -178,7 +183,7 @@ export function OpenQuestionCard({
                       >
                         {isChecked && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
                       </span>
-                      <span className="min-w-0 flex-1 text-[0.95em] leading-snug">
+                      <span className={`min-w-0 flex-1 ${CARD_TYPOGRAPHY.body}`}>
                         <RichText text={criterion} inline />
                       </span>
                     </button>

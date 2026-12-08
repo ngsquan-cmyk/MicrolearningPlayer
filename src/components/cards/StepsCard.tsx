@@ -1,6 +1,7 @@
 import { StepsCardData } from '../../types/lesson';
 import { RichText } from '../RichText';
 import { CardHeader } from './CardHeader';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface StepsCardProps {
   card: StepsCardData;
@@ -8,12 +9,8 @@ interface StepsCardProps {
 
 export function StepsCard({ card }: StepsCardProps) {
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
-      <CardHeader
-        title={card.title}
-        inlineTitle
-        titleClassName="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
-      />
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
+      <CardHeader title={card.title} variant="content" inlineTitle />
 
       <ol className="relative flex flex-col">
         {card.steps.map((step, idx) => {
@@ -35,13 +32,13 @@ export function StepsCard({ card }: StepsCardProps) {
               </div>
 
               <div className="min-w-0 flex-1 pt-0.5">
-                <h3 className="text-[1.08em] font-bold text-slate-900 leading-snug">
+                <h3 className={`font-bold text-slate-900 leading-[1.3] text-[1em] @lg:text-[1.0588em]`}>
                   <RichText text={step.title} inline />
                 </h3>
                 {step.description && (
                   <RichText
                     text={step.description}
-                    className="mt-1.5 text-[1em] leading-relaxed text-slate-700"
+                    className={`mt-1.5 text-slate-700 ${CARD_TYPOGRAPHY.body}`}
                   />
                 )}
               </div>

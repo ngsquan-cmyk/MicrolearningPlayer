@@ -42,6 +42,7 @@ import {
   saveHtmlAttempt,
   saveHtmlProgress,
 } from '../utils/htmlResultStorage';
+import { applyKeepTogether, toSingleLineText } from '../utils/keepTogether';
 import { TitleCard } from './cards/TitleCard';
 import { TextImageCard } from './cards/TextImageCard';
 import { ListCard } from './cards/ListCard';
@@ -106,6 +107,17 @@ interface PlayerProps {
 
 const OUTLINE_COLLAPSED_STORAGE_KEY = 'mm_player_outline_collapsed';
 const WIDE_SCREEN_SCALE = 1.12;
+const SHORT_FRAME_HEIGHT_PX = 650;
+
+function detectEmbeddedInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    // Cross-origin iframe throws SecurityError when reading window.top
+    return true;
+  }
+}
 
 function loadOutlineCollapsed(): boolean {
   try {
@@ -134,22 +146,22 @@ function truncateOutlineText(raw: string, maxChars = 40): string {
 }
 
 function getCardLabel(card: LessonCard, index: number): string {
-  const custom = card.outlineTitle?.trim();
+  const custom = toSingleLineText(card.outlineTitle ?? '');
   if (custom) return custom;
 
   switch (card.type) {
     case 'title':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'text_image':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'list':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'flip':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'video':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'steps':
-      return stripRichTextMarkers(card.title);
+      return toSingleLineText(stripRichTextMarkers(card.title));
     case 'mcq':
     case 'mcq_multi': {
       const preview = truncateOutlineText(card.question, 40);
@@ -164,7 +176,10 @@ function getCardLabel(card: LessonCard, index: number): string {
       return preview || `Sắp xếp ${index + 1}`;
     }
     case 'hotspot':
-      return stripRichTextMarkers(card.title) || `Tìm lỗi ${index + 1}`;
+      return (
+        toSingleLineText(stripRichTextMarkers(card.title)) ||
+        `Tìm lỗi ${index + 1}`
+      );
     case 'categorize': {
       const preview = truncateOutlineText(card.question, 40);
       return preview || `Phân loại ${index + 1}`;
@@ -174,9 +189,15 @@ function getCardLabel(card: LessonCard, index: number): string {
       return preview || `Tính nhanh ${index + 1}`;
     }
     case 'scenario':
-      return stripRichTextMarkers(card.title) || `Tình huống ${index + 1}`;
+      return (
+        toSingleLineText(stripRichTextMarkers(card.title)) ||
+        `Tình huống ${index + 1}`
+      );
     case 'roleplay':
-      return stripRichTextMarkers(card.title) || `Đóng vai ${index + 1}`;
+      return (
+        toSingleLineText(stripRichTextMarkers(card.title)) ||
+        `Đóng vai ${index + 1}`
+      );
     case 'summary':
       return 'Tổng kết bài học';
   }
@@ -253,6 +274,11 @@ export function Player({
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(min-width: 1600px)').matches;
   });
+  const [isInIframe] = useState<boolean>(() => detectEmbeddedInIframe());
+  const [isShortFrame, setIsShortFrame] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerHeight < SHORT_FRAME_HEIGHT_PX;
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -262,6 +288,51 @@ export function Player({
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateHeight = () => {
+      setIsShortFrame(window.innerHeight < SHORT_FRAME_HEIGHT_PX);
+    };
+    updateHeight();
+    window.addEventListener('resize', updateHeight);
+    window.addEventListener('orientationchange', updateHeight);
+    return () => {
+      window.removeEventListener('resize', updateHeight);
+      window.removeEventListener('orientationchange', updateHeight);
+    };
+  }, []);
+
+  const isEmbeddedLms = isInIframe && !onBackToEditor;
+  const isCompactChrome = isEmbeddedLms && isShortFrame;
+
+  // Khóa cuộn html/body khi chạy trong khung eLearning để chỉ có 1 vùng cuộn duy nhất
+  useEffect(() => {
+    if (!isEmbeddedLms || fillContainer || typeof document === 'undefined') {
+      return;
+    }
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlHeight = html.style.height;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyHeight = body.style.height;
+    const prevBodyMinHeight = body.style.minHeight;
+
+    html.style.overflow = 'hidden';
+    html.style.height = '100%';
+    body.style.overflow = 'hidden';
+    body.style.height = '100%';
+    body.style.minHeight = '0';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.height = prevHtmlHeight;
+      body.style.overflow = prevBodyOverflow;
+      body.style.height = prevBodyHeight;
+      body.style.minHeight = prevBodyMinHeight;
+    };
+  }, [isEmbeddedLms, fillContainer]);
 
   const handleToggleDesktopOutline = useCallback(() => {
     setIsDesktopOutlineCollapsed((prev) => {
@@ -427,6 +498,7 @@ export function Player({
               .join(' → ');
             wrong.push({
               cardIndex: idx,
+              context: card.context,
               question: `${card.question} (${ans.correctCount}/${ans.totalCount} bước đúng)`,
               selectedOptionText: learnerSeq,
               correctOptionText: correctSeq,
@@ -525,6 +597,7 @@ export function Player({
                 : ans.rawInput.trim() || '(Chưa nhập)';
             wrong.push({
               cardIndex: idx,
+              context: card.context,
               question: card.question,
               selectedOptionText: selectedText,
               correctOptionText: formatNumericWithUnit(card.answer, card.unit),
@@ -545,6 +618,7 @@ export function Player({
           if (card.type === 'mcq') {
             wrong.push({
               cardIndex: idx,
+              context: card.context,
               question: card.question,
               selectedOptionText: card.options[ans.selectedIndex] ?? '',
               correctOptionText: card.options[card.answer] ?? '',
@@ -561,6 +635,7 @@ export function Player({
               .join('; ');
             wrong.push({
               cardIndex: idx,
+              context: card.context,
               question: card.question,
               selectedOptionText: chosenTexts,
               correctOptionText: correctTexts,
@@ -1669,7 +1744,9 @@ export function Player({
           >
             Đã thoát bài học
           </h1>
-          <p className="mt-2 text-base text-slate-700">{lesson.title}</p>
+          <p className="mt-2 text-base text-slate-700">
+            {applyKeepTogether(toSingleLineText(lesson.title))}
+          </p>
           {totalPoints > 0 && (
             <p className="mt-3 text-lg font-semibold tabular-nums text-slate-900">
               Kết quả: {displayScorePercent}% ({passed ? 'Đạt' : 'Chưa đạt'})
@@ -1698,7 +1775,9 @@ export function Player({
               Bản học ngoài eLearning – kết quả không được ghi nhận tự động
             </div>
           )}
-          <div className="h-1.5 w-full bg-slate-200 overflow-hidden">
+          <div
+            className={`${isCompactChrome ? 'h-1' : 'h-1.5'} w-full bg-slate-200 overflow-hidden`}
+          >
             <div
               className="h-full origin-left transition-transform duration-300 ease-out"
               style={{
@@ -1709,29 +1788,37 @@ export function Player({
           </div>
 
           <div
-            className={`mx-auto flex h-12 items-center justify-between gap-3 px-4 ${
-              applyWideScale ? 'max-w-[1290px] h-14' : 'max-w-6xl'
-            }`}
+            className={`mx-auto flex items-center gap-3 ${
+              isEmbeddedLms ? 'justify-end' : 'justify-between'
+            } ${
+              isCompactChrome
+                ? 'h-10 px-3'
+                : applyWideScale
+                  ? 'h-14 px-4'
+                  : 'h-12 px-4'
+            } ${applyWideScale ? 'max-w-[1290px]' : 'max-w-6xl'}`}
           >
-            <div className="flex min-w-0 items-center gap-2">
-              {onBackToEditor && (
-                <button
-                  type="button"
-                  onClick={onBackToEditor}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl px-2 text-base font-semibold text-slate-700 hover:bg-slate-100 shrink-0 cursor-pointer"
+            {!isEmbeddedLms && (
+              <div className="flex min-w-0 items-center gap-2">
+                {onBackToEditor && (
+                  <button
+                    type="button"
+                    onClick={onBackToEditor}
+                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl px-2 text-base font-semibold text-slate-700 hover:bg-slate-100 shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Quay lại trình soạn</span>
+                  </button>
+                )}
+                <p
+                  className={`truncate font-bold text-slate-900 ${
+                    applyWideScale ? 'text-lg' : 'text-base'
+                  }`}
                 >
-                  <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Quay lại trình soạn</span>
-                </button>
-              )}
-              <p
-                className={`truncate font-bold text-slate-900 ${
-                  applyWideScale ? 'text-lg' : 'text-base'
-                }`}
-              >
-                {lesson.title}
-              </p>
-            </div>
+                  {toSingleLineText(lesson.title)}
+                </p>
+              </div>
+            )}
 
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <div
@@ -1810,11 +1897,15 @@ export function Player({
               ref={scrollContainerRef}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
-              className={`flex min-h-0 w-full flex-1 flex-col overflow-y-auto py-4 sm:py-6 ${
-                applyWideScale ? 'max-w-[752px]' : 'max-w-2xl'
-              }`}
+              className={`flex min-h-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain ${
+                isCompactChrome ? 'py-2.5' : 'py-4 sm:py-6'
+              } ${applyWideScale ? 'max-w-[752px]' : 'max-w-2xl'}`}
             >
-              <div className="my-auto w-full">
+              <div
+                className={
+                  compactMobileFrame ? 'w-full' : 'w-full sm:my-auto'
+                }
+              >
                 <motion.div
                   key={shakeTrigger}
                   animate={
@@ -2112,7 +2203,7 @@ export function Player({
         {/* Bottom Thumb-Zone Navigation Bar (Desktop aligned flush with card edges) */}
         <footer
           className={`shrink-0 border-t border-slate-200 bg-white ${
-            applyWideScale ? 'py-2.5' : 'py-2'
+            isCompactChrome ? 'py-1.5' : applyWideScale ? 'py-2.5' : 'py-2'
           }`}
         >
           <div
@@ -2209,9 +2300,11 @@ export function Player({
                     onClick={handlePrev}
                     disabled={isFirst}
                     className={`inline-flex items-center justify-center gap-1.5 rounded-xl border font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                      applyWideScale
-                        ? 'min-h-[50px] min-w-[50px] px-5 py-2.5 text-[1.1rem]'
-                        : 'min-h-[44px] min-w-[44px] px-4 py-2 text-base'
+                      isCompactChrome
+                        ? 'min-h-[38px] min-w-[38px] px-3.5 py-1.5 text-sm sm:text-base'
+                        : applyWideScale
+                          ? 'min-h-[50px] min-w-[50px] px-5 py-2.5 text-[1.1rem]'
+                          : 'min-h-[44px] min-w-[44px] px-4 py-2 text-base'
                     } ${
                       isFirst
                         ? 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
@@ -2227,9 +2320,11 @@ export function Player({
                     onClick={handleNext}
                     aria-disabled={!canGoNext}
                     className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl font-semibold text-white transition-transform whitespace-nowrap cursor-pointer ${
-                      applyWideScale
-                        ? 'min-h-[50px] min-w-[136px] max-w-[246px] px-6 py-2.5 text-[1.1rem]'
-                        : 'min-h-[44px] min-w-[120px] max-w-[220px] px-5 py-2 text-base'
+                      isCompactChrome
+                        ? 'min-h-[38px] min-w-[110px] max-w-[200px] px-4 py-1.5 text-sm sm:text-base'
+                        : applyWideScale
+                          ? 'min-h-[50px] min-w-[136px] max-w-[246px] px-6 py-2.5 text-[1.1rem]'
+                          : 'min-h-[44px] min-w-[120px] max-w-[220px] px-5 py-2 text-base'
                     } ${canGoNext ? 'active:scale-[0.98]' : 'opacity-55'}`}
                     style={{ backgroundColor: 'var(--color-primary)' }}
                   >

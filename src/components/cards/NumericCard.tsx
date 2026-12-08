@@ -11,6 +11,7 @@ import {
   parseVietnameseNumber,
 } from '../../utils/numericUtils';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface NumericCardProps {
   card: NumericCardData;
@@ -86,15 +87,20 @@ export function NumericCard({
     (inputValue.includes('.') || inputValue.includes(','));
 
   return (
-    <article className="flex h-full min-w-0 flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <CardHeader
         title={card.question}
+        context={card.context}
+        variant="question"
         points={maxPoints}
         className="mb-4 @lg:mb-5"
         instruction={
           !isSubmitted ? (
-            <p className="mt-1.5 text-[0.88em] leading-snug text-slate-600">
-              {card.instruction?.trim() || DEFAULT_NUMERIC_INSTRUCTION}
+            <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
+              <RichText
+                text={card.instruction?.trim() || DEFAULT_NUMERIC_INSTRUCTION}
+                inline
+              />
             </p>
           ) : undefined
         }

@@ -5,6 +5,7 @@ import {
   parseInlineTokens,
   parseRichTextBlocks,
 } from '../utils/richText';
+import { applyKeepTogether } from '../utils/keepTogether';
 
 interface RichTextProps {
   text?: string | null;
@@ -21,7 +22,7 @@ function renderInlineNodes(tokens: InlineToken[], keyPrefix: string): ReactNode[
   return tokens.map((token, idx) => {
     const key = `${keyPrefix}-${idx}`;
     if (token.type === 'text') {
-      return <Fragment key={key}>{token.value}</Fragment>;
+      return <Fragment key={key}>{applyKeepTogether(token.value)}</Fragment>;
     }
     if (token.type === 'bold') {
       return (
@@ -53,7 +54,7 @@ export function RichText({
   if (inline) {
     const lines = normalizeLineEndings(text).split('\n');
     return (
-      <span className={`break-words ${className}`}>
+      <span className={`whitespace-pre-line break-words ${className}`}>
         {lines.map((line, lineIdx) => (
           <Fragment key={lineIdx}>
             {lineIdx > 0 && <br />}
@@ -68,7 +69,7 @@ export function RichText({
   if (blocks.length === 0) return null;
 
   return (
-    <div className={`space-y-[0.7em] break-words ${className}`}>
+    <div className={`space-y-[0.7em] whitespace-pre-line break-words ${className}`}>
       {blocks.map((block, bIdx) => {
         if (block.type === 'paragraph') {
           return (

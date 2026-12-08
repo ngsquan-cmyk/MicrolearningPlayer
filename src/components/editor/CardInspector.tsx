@@ -27,6 +27,7 @@ import {
 import { StoredAssetRecord, saveProjectAsset } from '../../utils/editorStorage';
 import { calculateTotalPackageBytes } from '../../utils/scormExporter';
 import { FONT_SIZE_OPTIONS } from '../../utils/fontSize';
+import { LONG_QUESTION_HINT, isLongQuestion } from '../../utils/typography';
 import { BLOOM_LEVELS, isValidBloomLevel } from '../../utils/bloom';
 import {
   MAX_SCENARIO_CHOICES,
@@ -322,11 +323,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề mở đầu
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề mở đầu"
+              className="mt-1.5"
             />
           </div>
 
@@ -357,11 +361,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề thẻ
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề thẻ"
+              className="mt-1.5"
             />
           </div>
 
@@ -434,11 +441,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề danh sách
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề danh sách"
+              className="mt-1.5"
             />
           </div>
 
@@ -563,11 +573,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề nhóm thẻ lật
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề nhóm thẻ lật"
+              className="mt-1.5"
             />
           </div>
 
@@ -737,11 +750,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề quy trình
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề quy trình"
+              className="mt-1.5"
             />
           </div>
 
@@ -864,11 +880,14 @@ export function CardInspector({
             <label className="block text-base font-semibold text-slate-900">
               Tiêu đề video
             </label>
-            <input
-              type="text"
+            <RichTextarea
+              minRows={1}
+              maxRows={3}
+              showToolbar={false}
               value={card.title}
-              onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+              onChange={(next) => onUpdateCard({ ...card, title: next })}
+              ariaLabel="Tiêu đề video"
+              className="mt-1.5"
             />
           </div>
 
@@ -1008,6 +1027,25 @@ export function CardInspector({
         <>
           <div>
             <label className="block text-base font-semibold text-slate-900">
+              Bối cảnh (không bắt buộc)
+            </label>
+            <RichTextarea
+              minRows={2}
+              value={card.context ?? ''}
+              onChange={(next) =>
+                onUpdateCard({
+                  ...card,
+                  context: next.trim() ? next : undefined,
+                })
+              }
+              placeholder="Mô tả tình huống, số liệu hoặc thông tin nền trước câu hỏi..."
+              ariaLabel="Bối cảnh câu hỏi trắc nghiệm"
+              className="mt-1.5"
+            />
+          </div>
+
+          <div>
+            <label className="block text-base font-semibold text-slate-900">
               Câu hỏi (1 đáp án đúng)
             </label>
             <RichTextarea
@@ -1016,6 +1054,11 @@ export function CardInspector({
               onChange={(next) => onUpdateCard({ ...card, question: next })}
               className="mt-1.5"
             />
+            {isLongQuestion(card.question) && (
+              <p className="mt-1.5 text-sm font-medium text-amber-700">
+                {LONG_QUESTION_HINT}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1347,6 +1390,25 @@ export function CardInspector({
 
           <div>
             <label className="block text-base font-semibold text-slate-900">
+              Bối cảnh (không bắt buộc)
+            </label>
+            <RichTextarea
+              minRows={2}
+              value={card.context ?? ''}
+              onChange={(next) =>
+                onUpdateCard({
+                  ...card,
+                  context: next.trim() ? next : undefined,
+                })
+              }
+              placeholder="Mô tả tình huống, số liệu hoặc thông tin nền trước câu hỏi..."
+              ariaLabel="Bối cảnh câu hỏi chọn nhiều"
+              className="mt-1.5"
+            />
+          </div>
+
+          <div>
+            <label className="block text-base font-semibold text-slate-900">
               Câu hỏi
             </label>
             <RichTextarea
@@ -1355,6 +1417,11 @@ export function CardInspector({
               onChange={(next) => onUpdateCard({ ...card, question: next })}
               className="mt-1.5"
             />
+            {isLongQuestion(card.question) && (
+              <p className="mt-1.5 text-sm font-medium text-amber-700">
+                {LONG_QUESTION_HINT}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -1593,6 +1660,25 @@ export function CardInspector({
 
           <div>
             <label className="block text-base font-semibold text-slate-900">
+              Bối cảnh (không bắt buộc)
+            </label>
+            <RichTextarea
+              minRows={2}
+              value={card.context ?? ''}
+              onChange={(next) =>
+                onUpdateCard({
+                  ...card,
+                  context: next.trim() ? next : undefined,
+                })
+              }
+              placeholder="Mô tả tình huống, số liệu hoặc thông tin nền trước câu hỏi..."
+              ariaLabel="Bối cảnh câu hỏi mở"
+              className="mt-1.5"
+            />
+          </div>
+
+          <div>
+            <label className="block text-base font-semibold text-slate-900">
               Câu hỏi
             </label>
             <RichTextarea
@@ -1602,6 +1688,11 @@ export function CardInspector({
               ariaLabel="Nội dung câu hỏi mở"
               className="mt-1.5"
             />
+            {isLongQuestion(card.question) && (
+              <p className="mt-1.5 text-sm font-medium text-amber-700">
+                {LONG_QUESTION_HINT}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1803,12 +1894,15 @@ export function CardInspector({
               <label className="block text-base font-semibold text-slate-900">
                 Tiêu đề tình huống
               </label>
-              <input
-                type="text"
+              <RichTextarea
+                minRows={1}
+                maxRows={3}
+                showToolbar={false}
                 value={card.title}
-                onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
+                onChange={(next) => onUpdateCard({ ...card, title: next })}
                 placeholder="Ví dụ: Xử lý phản ánh chênh lệch giá tại quầy"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+                ariaLabel="Tiêu đề tình huống"
+                className="mt-1.5"
               />
             </div>
 

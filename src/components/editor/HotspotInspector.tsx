@@ -14,6 +14,7 @@ import {
   clampHotspotRadius,
   createHotspotZoneId,
 } from '../../utils/hotspotUtils';
+import { RichTextarea } from './RichTextarea';
 
 interface HotspotInspectorProps {
   card: HotspotCardData;
@@ -182,12 +183,15 @@ export function HotspotInspector({
         <label className="block text-base font-semibold text-slate-900">
           Đề bài / Câu hỏi
         </label>
-        <input
-          type="text"
+        <RichTextarea
+          minRows={1}
+          maxRows={3}
+          showToolbar={false}
           value={card.title}
-          onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
+          onChange={(next) => onUpdateCard({ ...card, title: next })}
           placeholder="Ví dụ: Tìm các lỗi trưng bày trên kệ hàng tại Trung tâm MM"
-          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+          ariaLabel="Đề bài / Câu hỏi"
+          className="mt-1.5"
         />
       </div>
 

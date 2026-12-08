@@ -5,6 +5,8 @@ import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { ImageLightbox } from './ImageLightbox';
 import { RichText } from '../RichText';
 import { stripRichTextMarkers } from '../../utils/richText';
+import { toSingleLineText } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface TitleCardProps {
   card: TitleCardData;
@@ -31,12 +33,12 @@ export function TitleCard({ card, lessonTitle, onStart }: TitleCardProps) {
           <button
             type="button"
             onClick={() => setIsZoomOpen(true)}
-            aria-label={`Phóng to ảnh: ${stripRichTextMarkers(card.title || lessonTitle)}`}
+            aria-label={`Phóng to ảnh: ${toSingleLineText(stripRichTextMarkers(card.title || lessonTitle))}`}
             className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-white"
           >
             <img
               src={imageSrc}
-              alt={stripRichTextMarkers(card.title || lessonTitle)}
+              alt={toSingleLineText(stripRichTextMarkers(card.title || lessonTitle))}
               referrerPolicy="no-referrer"
               onError={() => setImageError(true)}
               className="h-full w-full object-cover"
@@ -53,31 +55,33 @@ export function TitleCard({ card, lessonTitle, onStart }: TitleCardProps) {
           aria-hidden="true"
         />
 
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-5 @lg:p-8 text-white">
-          <p className="mb-2 text-[0.88em] font-medium text-slate-200">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4 @lg:p-8 text-white">
+          <p className={`mb-2 font-medium text-slate-200 ${CARD_TYPOGRAPHY.instruction} !text-slate-200`}>
             Bài học
           </p>
-          <h1 className="text-[1.42em] @lg:text-[1.68em] font-bold leading-tight tracking-tight text-white">
+          <h1
+            className={`text-balance whitespace-pre-line tracking-tight text-white ${CARD_TYPOGRAPHY.titleHero}`}
+          >
             <RichText text={card.title} inline />
           </h1>
           {card.subtitle && (
             <RichText
               text={card.subtitle}
               onDark
-              className="mt-3 text-[1em] leading-relaxed text-slate-200"
+              className={`mt-3 text-slate-200 ${CARD_TYPOGRAPHY.body}`}
             />
           )}
         </div>
       </div>
 
       {hasValidImage && (
-        <p className="border-t border-slate-100 bg-slate-50 px-4 py-1 text-center text-[0.82em] text-slate-500">
+        <p className="border-t border-slate-100 bg-slate-50 px-4 py-1 text-center text-[0.7647em] text-slate-500">
           Chạm để phóng to
         </p>
       )}
 
-      <div className="flex flex-col @lg:flex-row @lg:items-center @lg:justify-between gap-4 border-t border-slate-200 bg-white p-5 @lg:p-6">
-        <p className="text-[0.94em] text-slate-600">
+      <div className="flex flex-col @lg:flex-row @lg:items-center @lg:justify-between gap-4 border-t border-slate-200 bg-white p-4 @lg:p-6">
+        <p className={CARD_TYPOGRAPHY.instruction}>
           Vuốt sang trái hoặc bấm nút để bắt đầu bài học.
         </p>
         <button
@@ -94,7 +98,7 @@ export function TitleCard({ card, lessonTitle, onStart }: TitleCardProps) {
       {isZoomOpen && hasValidImage && imageSrc && (
         <ImageLightbox
           src={imageSrc}
-          alt={card.title || lessonTitle}
+          alt={toSingleLineText(stripRichTextMarkers(card.title || lessonTitle))}
           onClose={() => setIsZoomOpen(false)}
         />
       )}

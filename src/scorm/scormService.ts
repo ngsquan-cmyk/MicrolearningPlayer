@@ -10,6 +10,7 @@ import {
   ScenarioPathEntry,
   VideoProgressState,
 } from '../types/lesson';
+import { toSingleLineText } from '../utils/keepTogether';
 
 type CompactScenarioTuple =
   | [number, number]
@@ -81,6 +82,74 @@ export interface ScormResumeData {
   hasRawLocation: boolean;
   hasRawSuspendData: boolean;
   suspendPayload: ScormSuspendPayload | null;
+}
+
+/**
+ * Chỉ hiện hộp "Tiếp tục bài học?" khi:
+ * 1) LMS báo có phiên học dở (entry === 'resume' hoặc incomplete có suspend/location), VÀ
+ * 2) Vị trí đã lưu > thẻ 1 (savedCardIndex > 0) HOẶC đã có ít nhất một câu trả lời.
+ * Nếu đang ở thẻ 1 và chưa làm gì → vào thẳng bài.
+ */
+export function shouldShowScormResumePrompt(
+  scormInfo: ScormResumeData | null,
+): boolean {
+  if (!scormInfo) return false;
+  const hasSessionFlag =
+    scormInfo.entry === 'resume' ||
+    (scormInfo.lessonStatus === 'incomplete' &&
+      (scormInfo.hasRawSuspendData || scormInfo.hasRawLocation));
+  if (!hasSessionFlag) return false;
+
+  if (scormInfo.savedCardIndex > 0) return true;
+
+  const p = scormInfo.suspendPayload;
+  if (!p) return false;
+  if ((p.currentIndex ?? 0) > 0) return true;
+  if (Object.keys(p.answers ?? {}).length > 0) return true;
+  if (
+    Object.values(p.openAnswers ?? {}).some(
+      (a) => a.submitted || Boolean(a.response?.trim()),
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(p.scenarioAnswers ?? {}).some(
+      (a) => a.completed || (a.path?.length ?? 0) > 0,
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(p.orderingAnswers ?? {}).some((a) => Boolean(a.submitted))
+  ) {
+    return true;
+  }
+  if (
+    Object.values(p.hotspotAnswers ?? {}).some(
+      (a) =>
+        a.completed ||
+        (a.foundIndices?.length ?? 0) > 0 ||
+        (a.wrongTaps ?? 0) > 0,
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(p.categorizeAnswers ?? {}).some(
+      (a) => a.submitted || (a.assignments ?? []).some((g) => g >= 0),
+    )
+  ) {
+    return true;
+  }
+  if (
+    Object.values(p.numericAnswers ?? {}).some(
+      (a) => a.submitted || Boolean(a.rawInput?.trim()),
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 const MAX_SUSPEND_DATA_LENGTH = 4096;
@@ -842,7 +911,7 @@ class ScormService {
       const safeId = (params.cardId || `open_${n + 1}`)
         .replace(/[^A-Za-z0-9._-]/g, '_')
         .slice(0, 255);
-      const safeResponse = (params.response ?? '').slice(0, 255);
+      const safeResponse = toSingleLineText(params.response ?? '').slice(0, 255);
 
       wrapper.set(`cmi.interactions.${n}.id`, safeId);
       wrapper.set(`cmi.interactions.${n}.type`, 'fill-in');
@@ -1003,7 +1072,7 @@ class ScormService {
       const safeId = (params.cardId || `numeric_${n + 1}`)
         .replace(/[^A-Za-z0-9._-]/g, '_')
         .slice(0, 255);
-      const safeResponse = (params.response ?? '').slice(0, 255);
+      const safeResponse = toSingleLineText(params.response ?? '').slice(0, 255);
 
       wrapper.set(`cmi.interactions.${n}.id`, safeId);
       wrapper.set(`cmi.interactions.${n}.type`, 'numeric');

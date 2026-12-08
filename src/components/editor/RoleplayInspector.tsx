@@ -88,12 +88,15 @@ export function RoleplayInspector({
         <label className="block text-base font-semibold text-slate-900">
           Tiêu đề hội thoại
         </label>
-        <input
-          type="text"
+        <RichTextarea
+          minRows={1}
+          maxRows={3}
+          showToolbar={false}
           value={card.title}
-          onChange={(e) => onUpdateCard({ ...card, title: e.target.value })}
+          onChange={(next) => onUpdateCard({ ...card, title: next })}
           placeholder="Ví dụ: Tư vấn khách hàng tìm sản phẩm thay thế"
-          className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
+          ariaLabel="Tiêu đề hội thoại"
+          className="mt-1.5"
         />
       </div>
 

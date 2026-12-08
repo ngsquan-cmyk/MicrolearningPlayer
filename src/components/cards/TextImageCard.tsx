@@ -5,6 +5,8 @@ import { useResolvedMediaUrl } from '../../context/MediaContext';
 import { ImageLightbox } from './ImageLightbox';
 import { RichText } from '../RichText';
 import { stripRichTextMarkers } from '../../utils/richText';
+import { toSingleLineText } from '../../utils/keepTogether';
+import { CARD_TYPOGRAPHY } from '../../utils/typography';
 
 interface TextImageCardProps {
   card: TextImageCardData;
@@ -37,12 +39,12 @@ export function TextImageCard({ card }: TextImageCardProps) {
           <button
             type="button"
             onClick={() => setIsZoomOpen(true)}
-            aria-label={`Phóng to ảnh: ${stripRichTextMarkers(card.title)}`}
+            aria-label={`Phóng to ảnh: ${toSingleLineText(stripRichTextMarkers(card.title))}`}
             className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-[#0068B8]"
           >
             <img
               src={imageSrc}
-              alt={stripRichTextMarkers(card.title)}
+              alt={toSingleLineText(stripRichTextMarkers(card.title))}
               referrerPolicy="no-referrer"
               onError={() => setImageError(true)}
               className="h-full w-full object-cover"
@@ -70,20 +72,20 @@ export function TextImageCard({ card }: TextImageCardProps) {
       }`}
     >
       <h2
-        className="text-[1.26em] @lg:text-[1.42em] font-bold leading-snug"
+        className={`text-balance whitespace-pre-line ${CARD_TYPOGRAPHY.contentTitle}`}
         style={{ color: 'var(--color-accent)' }}
       >
         <RichText text={card.title} inline />
       </h2>
       <RichText
         text={card.body}
-        className="mt-3.5 text-[1em] leading-relaxed text-slate-700"
+        className={`mt-3.5 text-slate-700 ${CARD_TYPOGRAPHY.body}`}
       />
     </div>
   );
 
   return (
-    <article className="flex h-full flex-col justify-center rounded-2xl border border-slate-200 bg-white p-5 @lg:p-8 shadow-sm">
+    <article className={CARD_TYPOGRAPHY.cardSurface}>
       <div
         className={`flex gap-6 ${
           pos === 'bottom'
@@ -102,7 +104,7 @@ export function TextImageCard({ card }: TextImageCardProps) {
       {isZoomOpen && hasValidImage && imageSrc && (
         <ImageLightbox
           src={imageSrc}
-          alt={card.title}
+          alt={toSingleLineText(stripRichTextMarkers(card.title))}
           onClose={() => setIsZoomOpen(false)}
         />
       )}
