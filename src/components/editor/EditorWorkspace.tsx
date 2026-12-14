@@ -85,6 +85,7 @@ import {
   shuffleNonIdentityOrder,
 } from '../../utils/orderingUtils';
 import { MediaResolverProvider } from '../../context/MediaContext';
+import { VideoOrientationMeta } from '../../utils/mediaProcessor';
 import { TitleCard } from '../cards/TitleCard';
 import { TextImageCard } from '../cards/TextImageCard';
 import { ListCard } from '../cards/ListCard';
@@ -252,7 +253,13 @@ export function EditorWorkspace({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [rightTab, setRightTab] = useState<'card' | 'settings'>('card');
-  const [previewFrame, setPreviewFrame] = useState<'mobile' | 'desktop'>('mobile');
+  const [previewFrame, setPreviewFrame] = useState<
+    'mobile' | 'mobile-landscape' | 'desktop'
+  >('mobile');
+  const [detectedVideoMetas, setDetectedVideoMetas] = useState<
+    Record<string, VideoOrientationMeta>
+  >({});
+  const [isPreviewVideoOverlay, setIsPreviewVideoOverlay] = useState(false);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
   const [previewUnlockAll, setPreviewUnlockAll] = useState(false);
   const [fullscreenDevice, setFullscreenDevice] = useState<'desktop' | 'mobile'>('desktop');
@@ -491,7 +498,7 @@ export function EditorWorkspace({
 
   // Measure rendered card height in 375px mobile preview for long-card warning
   useEffect(() => {
-    if (previewFrame !== 'mobile') {
+    if (previewFrame !== 'mobile' || isPreviewVideoOverlay) {
       setIsMobileCardTooLong(false);
       return;
     }
@@ -509,7 +516,14 @@ export function EditorWorkspace({
       return () => observer.disconnect();
     }
     return undefined;
-  }, [previewFrame, selectedIndex, selectedCard, lesson.settings?.defaultFontSize, previewAnswer]);
+  }, [
+    previewFrame,
+    isPreviewVideoOverlay,
+    selectedIndex,
+    selectedCard,
+    lesson.settings?.defaultFontSize,
+    previewAnswer,
+  ]);
 
   // Auto-dismiss status banner
   useEffect(() => {
@@ -1881,7 +1895,7 @@ export function EditorWorkspace({
         <section className="flex flex-1 flex-col overflow-hidden bg-[#ECEFF4]">
           {/* Preview Controls Bar (E-08) */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white/80 px-4 py-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setPreviewFrame('mobile')}
@@ -1893,6 +1907,19 @@ export function EditorWorkspace({
               >
                 <Smartphone className="h-4 w-4" aria-hidden="true" />
                 <span>Điện thoại (375px)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPreviewFrame('mobile-landscape')}
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-base font-semibold cursor-pointer ${
+                  previewFrame === 'mobile-landscape'
+                    ? 'bg-[#0068B8] text-white'
+                    : 'border border-slate-300 bg-white text-slate-700'
+                }`}
+              >
+                <Smartphone className="h-4 w-4 rotate-90" aria-hidden="true" />
+                <span>Điện thoại ngang (667×375)</span>
               </button>
 
               <button
@@ -1968,7 +1995,11 @@ export function EditorWorkspace({
               {selectedCard && (
                 <div
                   className={`mb-2 flex w-full items-center justify-between gap-2 px-1 text-xs font-medium text-slate-500 ${
-                    previewFrame === 'mobile' ? 'max-w-[375px]' : 'max-w-2xl'
+                    previewFrame === 'mobile'
+                      ? 'max-w-[375px]'
+                      : previewFrame === 'mobile-landscape'
+                        ? 'max-w-[667px]'
+                        : 'max-w-2xl'
                   }`}
                 >
                   <span className="truncate">
@@ -1977,15 +2008,37 @@ export function EditorWorkspace({
                 </div>
               )}
 
-              <div
-                className={
+              {(() => {
+                const isVideoFullInPreview =
+                  selectedCard?.type === 'video' &&
+                  (previewFrame === 'mobile-landscape' || isPreviewVideoOverlay);
+
+                const frameClass =
                   previewFrame === 'mobile'
-                    ? 'w-full max-w-[375px] rounded-[28px] border-[6px] border-slate-800 bg-[#F5F6F8] p-3 shadow-lg'
-                    : 'w-full max-w-2xl rounded-2xl border border-slate-300 bg-[#F5F6F8] p-4 shadow-sm'
-                }
+                    ? isVideoFullInPreview
+                      ? 'relative h-[560px] w-full max-w-[375px] overflow-hidden rounded-[28px] border-[6px] border-slate-800 bg-black p-0 shadow-lg'
+                      : 'relative w-full max-w-[375px] overflow-hidden rounded-[28px] border-[6px] border-slate-800 bg-[#F5F6F8] p-3 shadow-lg'
+                    : previewFrame === 'mobile-landscape'
+                      ? `relative h-[375px] w-full max-w-[667px] overflow-hidden rounded-[28px] border-[6px] border-slate-800 shadow-lg ${
+                          isVideoFullInPreview
+                            ? 'bg-black p-0'
+                            : 'overflow-y-auto bg-[#F5F6F8] p-3'
+                        }`
+                      : isVideoFullInPreview
+                        ? 'relative h-[420px] w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-300 bg-black p-0 shadow-sm'
+                        : 'relative w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-300 bg-[#F5F6F8] p-4 shadow-sm';
+
+                return (
+              <div
+                className={frameClass}
+                style={isVideoFullInPreview ? { contain: 'layout' } : undefined}
               >
                 {previewFrame === 'mobile' && (
-                  <div className="mb-2 flex items-center justify-between px-2 text-sm font-medium text-slate-500">
+                  <div
+                    className={`mb-2 flex items-center justify-between px-2 text-sm font-medium text-slate-500 ${
+                      isVideoFullInPreview ? 'hidden' : ''
+                    }`}
+                  >
                     <span>Thẻ {selectedIndex + 1}/{lesson.cards.length}</span>
                     <span>Xem trước</span>
                   </div>
@@ -1993,7 +2046,11 @@ export function EditorWorkspace({
 
                 <div
                   ref={previewCardRef}
-                  className="@container"
+                  className={
+                    isVideoFullInPreview
+                      ? '@container h-full w-full'
+                      : '@container'
+                  }
                   style={{
                     fontSize: `${resolveCardBodyFontSizePx(
                       lesson.settings?.defaultFontSize,
@@ -2032,6 +2089,30 @@ export function EditorWorkspace({
                       mustWatchDefault={Boolean(lesson.settings?.mustWatchVideo)}
                       progress={previewVideoProgress}
                       onProgressChange={setPreviewVideoProgress}
+                      isLandscapeImmersive={previewFrame === 'mobile-landscape'}
+                      onImmersiveChange={setIsPreviewVideoOverlay}
+                      previewViewport={
+                        previewFrame === 'mobile'
+                          ? 'mobile-portrait'
+                          : previewFrame === 'mobile-landscape'
+                            ? 'mobile-landscape'
+                            : 'desktop'
+                      }
+                      containedOverlay
+                      onMetadataDetected={(meta) => {
+                        if (!selectedCard.src) return;
+                        setDetectedVideoMetas((prev) => {
+                          const existing = prev[selectedCard.src];
+                          if (
+                            existing &&
+                            existing.width === meta.width &&
+                            existing.height === meta.height
+                          ) {
+                            return prev;
+                          }
+                          return { ...prev, [selectedCard.src]: meta };
+                        });
+                      }}
                     />
                   )}
                   {selectedCard?.type === 'mcq' && (
@@ -2219,6 +2300,8 @@ export function EditorWorkspace({
                 </MediaResolverProvider>
                 </div>
               </div>
+                );
+              })()}
             </div>
           </div>
         </section>
@@ -2274,6 +2357,11 @@ export function EditorWorkspace({
                 onAssetStored={handleAssetStored}
                 onPreviewAssetUrl={handlePreviewAssetUrl}
                 onOpenVideoGuide={() => setIsVideoGuideOpen(true)}
+                detectedVideoMeta={
+                  selectedCard.type === 'video' && selectedCard.src
+                    ? (detectedVideoMetas[selectedCard.src] ?? null)
+                    : null
+                }
               />
             ) : (
               <LessonSettingsPanel

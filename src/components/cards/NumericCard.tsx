@@ -1,14 +1,29 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Calculator, CheckCircle2, XCircle } from 'lucide-react';
+import {
+  ChangeEvent,
+  FormEvent,
+  KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { Calculator, CheckCircle2, HelpCircle, XCircle } from 'lucide-react';
 import { NumericAnswerState, NumericCardData } from '../../types/lesson';
 import { CardHeader } from './CardHeader';
 import { RichText } from '../RichText';
 import {
-  DEFAULT_NUMERIC_INSTRUCTION,
+  AmbiguousNumericMatch,
+  detectAmbiguousVietnameseNumber,
+  findCaretAfterIntegerTokens,
+  formatIntegerDigitsWithDots,
   formatNumericWithUnit,
   formatVietnameseNumber,
+  getDefaultNumericInstruction,
+  getNumericExampleText,
   getNumericMaxDiff,
+  isDecimalNumericCard,
   parseVietnameseNumber,
+  stripTrailingNumericUnit,
 } from '../../utils/numericUtils';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
 import { CARD_TYPOGRAPHY } from '../../utils/typography';
@@ -20,6 +35,18 @@ interface NumericCardProps {
   onSubmitAnswer: (rawInput: string) => void;
 }
 
+function countIntegerTokensBefore(text: string, caretIndex: number): number {
+  let count = 0;
+  const end = Math.max(0, Math.min(caretIndex, text.length));
+  for (let i = 0; i < end; i++) {
+    const ch = text[i];
+    if ((ch >= '0' && ch <= '9') || ch === '-') {
+      count++;
+    }
+  }
+  return count;
+}
+
 export function NumericCard({
   card,
   answerState,
@@ -27,19 +54,47 @@ export function NumericCard({
   onSubmitAnswer,
 }: NumericCardProps) {
   const isSubmitted = Boolean(answerState?.submitted);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+
   const [inputValue, setInputValue] = useState<string>(
     answerState?.rawInput ?? '',
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [formatHintError, setFormatHintError] = useState<string | null>(null);
+  const [ambiguityMatch, setAmbiguityMatch] =
+    useState<AmbiguousNumericMatch | null>(null);
 
   useEffect(() => {
     setInputValue(answerState?.rawInput ?? '');
     setValidationError(null);
+    setFormatHintError(null);
+    setAmbiguityMatch(null);
   }, [card.question, answerState?.submitted, answerState?.rawInput]);
+
+  useLayoutEffect(() => {
+    if (pendingCaretRef.current === null) return;
+    const el = inputRef.current;
+    const pos = pendingCaretRef.current;
+    pendingCaretRef.current = null;
+    if (el && document.activeElement === el) {
+      try {
+        el.setSelectionRange(pos, pos);
+      } catch {
+        // Safe fallback for input types that disallow selectionRange
+      }
+    }
+  }, [inputValue]);
 
   const maxPoints = card.points ?? 1;
   const unit = card.unit?.trim() || '';
-  const parsed = parseVietnameseNumber(inputValue);
+  const isDecimal = isDecimalNumericCard(card);
+  const allowNegative = Number(card.answer) < 0;
+  const exampleText = getNumericExampleText(card.answer, isDecimal);
+  const instructionText =
+    card.instruction?.trim() || getDefaultNumericInstruction(card);
+
+  const parsed = parseVietnameseNumber(inputValue, unit);
   const hasTyped = inputValue.trim().length > 0;
   const canSubmit = !isSubmitted && hasTyped && parsed !== null;
 
@@ -55,12 +110,93 @@ export function NumericCard({
       : 0;
   const maxDiff = getNumericMaxDiff(card.answer, tolValue, tolType);
 
-  const handleInputChange = (next: string) => {
-    if (isSubmitted) return;
-    const clipped = next.slice(0, 64);
-    setInputValue(clipped);
+  const handleIntegerKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isSubmitted || isDecimal) return;
+    if (e.key !== 'Backspace') return;
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    if (start === null || end === null || start !== end || start <= 1) return;
+    if (inputValue[start - 1] !== '.') return;
+
+    // Backspace right after a thousand-separator dot: delete the digit before the dot
+    e.preventDefault();
+    const withoutPrevDigit =
+      inputValue.slice(0, start - 2) + inputValue.slice(start);
+    const isNeg = allowNegative && withoutPrevDigit.trimStart().startsWith('-');
+    const digits = withoutPrevDigit.replace(/\D/g, '');
+    const formatted = formatIntegerDigitsWithDots(digits, isNeg);
+    const tokensBefore = countIntegerTokensBefore(inputValue, start - 2);
+    pendingCaretRef.current = findCaretAfterIntegerTokens(
+      formatted,
+      tokensBefore,
+    );
+    setInputValue(formatted);
     setValidationError(null);
-    onChangeDraft?.(clipped);
+    setFormatHintError(null);
+    setAmbiguityMatch(null);
+    onChangeDraft?.(formatted);
+  };
+
+  const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (isSubmitted) return;
+    const raw = e.target.value.slice(0, 64);
+    const caret = e.target.selectionStart ?? raw.length;
+
+    setValidationError(null);
+    setAmbiguityMatch(null);
+
+    if (isDecimal) {
+      setFormatHintError(null);
+      setInputValue(raw);
+      onChangeDraft?.(raw);
+      return;
+    }
+
+    // Integer mode: preserve ambiguous pasted/entered pattern like "45,000" so submit asks confirmation
+    const ambiguous = detectAmbiguousVietnameseNumber(raw, {
+      isDecimalAnswer: false,
+      unit,
+    });
+    if (ambiguous) {
+      setFormatHintError(null);
+      setInputValue(raw);
+      onChangeDraft?.(raw);
+      return;
+    }
+
+    const stripped = stripTrailingNumericUnit(raw, unit);
+    const allowedPattern = allowNegative
+      ? /^-?[\d.\s\u00A0]*$/
+      : /^[\d.\s\u00A0]*$/;
+    const hasInvalidChars = !allowedPattern.test(stripped);
+
+    const isNeg = allowNegative && stripped.trimStart().startsWith('-');
+    const digits = stripped.replace(/\D/g, '').slice(0, 18);
+    const formatted = formatIntegerDigitsWithDots(digits, isNeg);
+
+    const tokensBefore = countIntegerTokensBefore(raw, caret);
+    pendingCaretRef.current = findCaretAfterIntegerTokens(
+      formatted,
+      tokensBefore,
+    );
+
+    setFormatHintError(
+      hasInvalidChars ? 'Chưa đúng định dạng – chỉ nhập chữ số' : null,
+    );
+    setInputValue(formatted);
+    onChangeDraft?.(formatted);
+  };
+
+  const handleConfirmAmbiguous = (chosenValue: number) => {
+    if (isSubmitted) return;
+    const chosenRaw = formatVietnameseNumber(chosenValue);
+    setInputValue(chosenRaw);
+    setAmbiguityMatch(null);
+    setValidationError(null);
+    setFormatHintError(null);
+    onChangeDraft?.(chosenRaw);
+    onSubmitAnswer(chosenRaw);
   };
 
   const handleSubmit = (e?: FormEvent) => {
@@ -70,21 +206,29 @@ export function NumericCard({
       setValidationError('Vui lòng nhập đáp án số.');
       return;
     }
-    if (parseVietnameseNumber(inputValue) === null) {
+    const ambiguous = detectAmbiguousVietnameseNumber(inputValue, {
+      isDecimalAnswer: isDecimal,
+      unit,
+    });
+    if (ambiguous) {
+      setValidationError(null);
+      setFormatHintError(null);
+      setAmbiguityMatch(ambiguous);
+      return;
+    }
+    if (parseVietnameseNumber(inputValue, unit) === null) {
       setValidationError(
-        'Số chưa đúng định dạng. Vui lòng nhập bằng số (dấu chấm ngăn hàng nghìn, dấu phẩy cho số lẻ).',
+        isDecimal
+          ? 'Chưa đúng định dạng – số lẻ dùng dấu phẩy.'
+          : 'Chưa đúng định dạng – chỉ nhập chữ số.',
       );
       return;
     }
     setValidationError(null);
+    setFormatHintError(null);
+    setAmbiguityMatch(null);
     onSubmitAnswer(inputValue);
   };
-
-  const showLiveInterpretation =
-    !isSubmitted &&
-    hasTyped &&
-    parsed !== null &&
-    (inputValue.includes('.') || inputValue.includes(','));
 
   return (
     <article className={CARD_TYPOGRAPHY.cardSurface}>
@@ -97,10 +241,7 @@ export function NumericCard({
         instruction={
           !isSubmitted ? (
             <p className={`mt-1.5 ${CARD_TYPOGRAPHY.instruction}`}>
-              <RichText
-                text={card.instruction?.trim() || DEFAULT_NUMERIC_INSTRUCTION}
-                inline
-              />
+              <RichText text={instructionText} inline />
             </p>
           ) : undefined
         }
@@ -110,14 +251,16 @@ export function NumericCard({
         <div className="flex min-w-0 items-stretch gap-2">
           <div className="relative flex min-w-0 flex-1 items-center">
             <input
+              ref={inputRef}
               type="text"
-              inputMode="decimal"
+              inputMode={isDecimal ? 'decimal' : 'numeric'}
               autoComplete="off"
               spellCheck={false}
               disabled={isSubmitted}
               value={inputValue}
-              onChange={(e) => handleInputChange(e.target.value)}
-              placeholder="Nhập đáp án..."
+              onKeyDown={handleIntegerKeyDown}
+              onChange={handleInputChange}
+              placeholder={`Ví dụ: ${exampleText}`}
               aria-label={
                 unit ? `Nhập đáp án số (${unit})` : 'Nhập đáp án số'
               }
@@ -135,7 +278,7 @@ export function NumericCard({
 
           {unit && (
             <span
-              className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-4 text-[1.02em] font-bold text-slate-700"
+              className="inline-flex min-h-[52px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 px-3.5 @lg:px-4 text-[1.02em] font-bold text-slate-700"
               aria-hidden="true"
             >
               {unit}
@@ -143,19 +286,77 @@ export function NumericCard({
           )}
         </div>
 
-        {showLiveInterpretation && parsed !== null && (
-          <p className="text-[0.84em] text-slate-500 tabular-nums">
-            Giá trị hiểu được:{' '}
-            <strong className="text-slate-700">
-              {formatNumericWithUnit(parsed, unit)}
-            </strong>
-          </p>
+        {/* Dòng xác nhận trực tiếp khi đang gõ (không trừ lượt) */}
+        {!isSubmitted && !ambiguityMatch && !validationError && (
+          <>
+            {formatHintError ? (
+              <p
+                role="status"
+                className="text-[0.86em] font-medium text-amber-700"
+              >
+                {formatHintError}
+              </p>
+            ) : hasTyped && parsed !== null ? (
+              <p
+                role="status"
+                className="text-[0.86em] font-medium text-[#2F5A1E] tabular-nums"
+              >
+                Bạn đang nhập:{' '}
+                <strong className="font-bold">
+                  {formatNumericWithUnit(parsed, unit)}
+                </strong>
+              </p>
+            ) : hasTyped && parsed === null ? (
+              <p
+                role="status"
+                className="text-[0.86em] font-medium text-amber-700"
+              >
+                {isDecimal
+                  ? 'Chưa đúng định dạng – số lẻ dùng dấu phẩy'
+                  : 'Chưa đúng định dạng – chỉ nhập chữ số'}
+              </p>
+            ) : null}
+          </>
         )}
 
-        {!isSubmitted && hasTyped && parsed === null && !validationError && (
-          <p className="text-[0.84em] font-medium text-amber-700">
-            Chưa đúng định dạng số (dấu chấm ngăn hàng nghìn, dấu phẩy cho số lẻ).
-          </p>
+        {/* Hộp hỏi lại khi số dễ nhầm (ví dụ 45,000 hoặc 1.500 với đáp án thập phân) */}
+        {!isSubmitted && ambiguityMatch && (
+          <div
+            role="region"
+            aria-live="polite"
+            aria-label="Xác nhận giá trị đã nhập"
+            className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3.5 @lg:p-4"
+          >
+            <div className="flex items-start gap-2 text-amber-950">
+              <HelpCircle
+                className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"
+                aria-hidden="true"
+              />
+              <p className="text-[0.94em] font-semibold">
+                {ambiguityMatch.questionText}
+              </p>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleConfirmAmbiguous(ambiguityMatch.thousandsValue)
+                }
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border-2 border-[#0068B8] bg-white px-3 py-2 text-[0.96em] font-bold tabular-nums text-[#0068B8] transition-colors hover:bg-[#0068B8] hover:text-white active:scale-[0.99] cursor-pointer"
+              >
+                {formatNumericWithUnit(ambiguityMatch.thousandsValue, unit)}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleConfirmAmbiguous(ambiguityMatch.decimalValue)
+                }
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border-2 border-[#0068B8] bg-white px-3 py-2 text-[0.96em] font-bold tabular-nums text-[#0068B8] transition-colors hover:bg-[#0068B8] hover:text-white active:scale-[0.99] cursor-pointer"
+              >
+                {formatNumericWithUnit(ambiguityMatch.decimalValue, unit)}
+              </button>
+            </div>
+          </div>
         )}
 
         {validationError && (
@@ -239,14 +440,16 @@ export function NumericCard({
               </p>
             )}
 
-            {!isCorrect && answerState?.numericValue !== null && answerState?.numericValue !== undefined && (
-              <p className="mt-1 text-[0.84em] text-slate-600 tabular-nums">
-                Câu trả lời của bạn:{' '}
-                <strong className="text-[#C8102E]">
-                  {formatNumericWithUnit(answerState.numericValue, unit)}
-                </strong>
-              </p>
-            )}
+            {!isCorrect &&
+              answerState?.numericValue !== null &&
+              answerState?.numericValue !== undefined && (
+                <p className="mt-1 text-[0.84em] text-slate-600 tabular-nums">
+                  Câu trả lời của bạn:{' '}
+                  <strong className="text-[#C8102E]">
+                    {formatNumericWithUnit(answerState.numericValue, unit)}
+                  </strong>
+                </p>
+              )}
           </div>
 
           {card.stepsExplain?.trim() && (

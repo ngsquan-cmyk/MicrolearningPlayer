@@ -3,16 +3,21 @@ import {
   CheckCircle2,
   Lock,
   Maximize2,
+  Minimize2,
   Pause,
   Play,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { VideoCardData, VideoProgressState } from '../../types/lesson';
 import { CardHeader } from './CardHeader';
 import { CARD_TYPOGRAPHY } from '../../utils/typography';
 import { useResolvedMediaUrl } from '../../context/MediaContext';
-import { RichText } from '../RichText';
+import {
+  VideoOrientationMeta,
+  computeVideoOrientationMeta,
+} from '../../utils/mediaProcessor';
 
 interface VideoCardProps {
   card: VideoCardData;
@@ -20,6 +25,83 @@ interface VideoCardProps {
   progress?: VideoProgressState;
   onProgressChange: (next: VideoProgressState) => void;
   onCommitProgress?: (next: VideoProgressState) => void;
+  /** Bật khi học viên xoay điện thoại sang ngang (width > height && height < 500px) hoặc xem trước 667×375 */
+  isLandscapeImmersive?: boolean;
+  /** Báo cho Player biết lớp phủ toàn màn hình dự phòng đang mở/đóng */
+  onImmersiveChange?: (immersive: boolean) => void;
+  /** Báo kích thước/tỷ lệ đọc được từ metadata video (hỗ trợ bài cũ chưa lưu tỷ lệ) */
+  onMetadataDetected?: (meta: VideoOrientationMeta) => void;
+  /** Khổ xem trước trong Editor (nếu có) */
+  previewViewport?: 'mobile-portrait' | 'mobile-landscape' | 'desktop';
+  /** Khi chạy trong khung xem trước Editor, phủ kín khung preview thay vì phủ toàn cửa sổ trình duyệt */
+  containedOverlay?: boolean;
+}
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type FullscreenElement = HTMLDivElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+type LockableScreenOrientation = ScreenOrientation & {
+  lock?: (orientation: string) => Promise<void>;
+  unlock?: () => void;
+};
+
+function getFullscreenElement(): Element | null {
+  if (typeof document === 'undefined') return null;
+  const doc = document as FullscreenDocument;
+  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
+}
+
+async function lockLandscapeOrientation(): Promise<void> {
+  try {
+    const orientation =
+      typeof screen !== 'undefined'
+        ? (screen.orientation as LockableScreenOrientation | undefined)
+        : undefined;
+    if (orientation && typeof orientation.lock === 'function') {
+      await orientation.lock('landscape');
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt / thiết bị / iframe không cho phép khóa hướng màn hình
+  }
+}
+
+function unlockScreenOrientation(): void {
+  try {
+    const orientation =
+      typeof screen !== 'undefined'
+        ? (screen.orientation as LockableScreenOrientation | undefined)
+        : undefined;
+    if (orientation && typeof orientation.unlock === 'function') {
+      orientation.unlock();
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt không hỗ trợ unlock
+  }
+}
+
+function parseAspectRatioString(
+  raw?: string,
+): { w: number; h: number } | null {
+  if (!raw) return null;
+  const parts = raw.split(':');
+  if (parts.length !== 2) return null;
+  const w = Number(parts[0]);
+  const h = Number(parts[1]);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return null;
+  }
+  return { w, h };
+}
+
+function detectPortraitMobileViewport(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 768 && window.innerHeight > window.innerWidth;
 }
 
 function formatTime(seconds: number): string {
@@ -35,12 +117,19 @@ export function VideoCard({
   progress,
   onProgressChange,
   onCommitProgress,
+  isLandscapeImmersive = false,
+  onImmersiveChange,
+  onMetadataDetected,
+  previewViewport,
+  containedOverlay = false,
 }: VideoCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const maxWatchedRef = useRef<number>(progress?.maxWatchedSeconds ?? 0);
   const hasRestoredPositionRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
+  const wasNativeFullscreenRef = useRef(false);
+  const orientationLockedRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -52,15 +141,39 @@ export function VideoCard({
   const [videoError, setVideoError] = useState(false);
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
+  const [isWindowPortraitMobile, setIsWindowPortraitMobile] = useState<boolean>(
+    () => detectPortraitMobileViewport(),
+  );
+  const [detectedMeta, setDetectedMeta] =
+    useState<VideoOrientationMeta | null>(() =>
+      computeVideoOrientationMeta(card.videoWidth, card.videoHeight),
+    );
 
   const mustWatch = card.mustWatch ?? mustWatchDefault;
   const isCompleted = Boolean(progress?.completed);
   const isIPhone =
     typeof navigator !== 'undefined' && /iPhone/i.test(navigator.userAgent);
-  const hideFullscreenButton = isIPhone && mustWatch;
 
   const srcUrl = useResolvedMediaUrl(card.src);
   const posterUrl = useResolvedMediaUrl(card.poster);
+
+  const orientation =
+    detectedMeta?.orientation ?? card.orientation ?? 'landscape';
+  const isLandscape = orientation === 'landscape';
+  const isPortrait = orientation === 'portrait';
+  const isSquare = orientation === 'square';
+
+  const parsedRatio = parseAspectRatioString(card.aspectRatio);
+  const ratioW =
+    detectedMeta?.width ??
+    parsedRatio?.w ??
+    (isPortrait ? 9 : isSquare ? 1 : 16);
+  const ratioH =
+    detectedMeta?.height ??
+    parsedRatio?.h ??
+    (isPortrait ? 16 : isSquare ? 1 : 9);
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -104,7 +217,10 @@ export function VideoCard({
     setIsPlaying(false);
     setControlsVisible(true);
     hasRestoredPositionRef.current = false;
-  }, [srcUrl]);
+    setDetectedMeta(
+      computeVideoOrientationMeta(card.videoWidth, card.videoHeight),
+    );
+  }, [srcUrl, card.videoWidth, card.videoHeight]);
 
   useEffect(() => {
     maxWatchedRef.current = Math.max(
@@ -118,6 +234,78 @@ export function VideoCard({
     const timer = window.setTimeout(() => setSeekWarning(false), 3000);
     return () => window.clearTimeout(timer);
   }, [seekWarning]);
+
+  // Theo dõi khổ màn hình để chỉ hiện chip xoay ngang trên điện thoại cầm dọc
+  useEffect(() => {
+    if (previewViewport !== undefined || typeof window === 'undefined') return;
+    const updateViewport = () => {
+      setIsWindowPortraitMobile(detectPortraitMobileViewport());
+    };
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    window.addEventListener('orientationchange', updateViewport);
+    return () => {
+      window.removeEventListener('resize', updateViewport);
+      window.removeEventListener('orientationchange', updateViewport);
+    };
+  }, [previewViewport]);
+
+  // Theo dõi trạng thái Fullscreen API & mở khóa hướng màn hình khi thoát
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFsChange = () => {
+      const fsEl = getFullscreenElement();
+      const active = Boolean(
+        fsEl && (fsEl === containerRef.current || fsEl === videoRef.current),
+      );
+      setIsNativeFullscreen(active);
+      if (wasNativeFullscreenRef.current && !active) {
+        if (orientationLockedRef.current) {
+          unlockScreenOrientation();
+          orientationLockedRef.current = false;
+        }
+      }
+      wasNativeFullscreenRef.current = active;
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+    };
+  }, []);
+
+  // Thông báo cho Player khi bật/tắt lớp phủ toàn màn hình dự phòng
+  useEffect(() => {
+    onImmersiveChange?.(isFallbackFullscreen);
+  }, [isFallbackFullscreen, onImmersiveChange]);
+
+  // Nhấn ESC để thoát lớp phủ dự phòng
+  useEffect(() => {
+    if (!isFallbackFullscreen || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFallbackFullscreen(false);
+        if (orientationLockedRef.current) {
+          unlockScreenOrientation();
+          orientationLockedRef.current = false;
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFallbackFullscreen]);
+
+  // Dọn dẹp khóa hướng màn hình khi rời thẻ Video
+  useEffect(() => {
+    return () => {
+      if (orientationLockedRef.current) {
+        unlockScreenOrientation();
+        orientationLockedRef.current = false;
+      }
+      onImmersiveChange?.(false);
+    };
+  }, [onImmersiveChange]);
 
   const togglePlay = async () => {
     const video = videoRef.current;
@@ -151,26 +339,97 @@ export function VideoCard({
     if (isPlaying) scheduleHide();
   };
 
-  const handleFullscreen = () => {
+  const exitFallbackFullscreen = useCallback(() => {
+    setIsFallbackFullscreen(false);
+    if (orientationLockedRef.current) {
+      unlockScreenOrientation();
+      orientationLockedRef.current = false;
+    }
+  }, []);
+
+  const handleFullscreen = async () => {
     if (isPlaying) scheduleHide();
-    const video = videoRef.current as
-      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
-      | null;
-    if (isIPhone && video && typeof video.webkitEnterFullscreen === 'function') {
+
+    // Đang ở lớp phủ dự phòng → thoát
+    if (isFallbackFullscreen) {
+      exitFallbackFullscreen();
+      return;
+    }
+
+    // Đang ở fullscreen trình duyệt → thoát & mở khóa hướng
+    const doc = document as FullscreenDocument;
+    if (getFullscreenElement()) {
       try {
-        video.webkitEnterFullscreen();
+        if (doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitExitFullscreen) {
+          await Promise.resolve(doc.webkitExitFullscreen());
+        }
       } catch {
-        // Ignore if iOS rejects fullscreen call
+        // Bỏ qua lỗi thoát fullscreen
+      } finally {
+        if (orientationLockedRef.current) {
+          unlockScreenOrientation();
+          orientationLockedRef.current = false;
+        }
       }
       return;
     }
 
-    const target = containerRef.current ?? video;
+    // Trong khung xem trước Editor: dùng lớp phủ kín ngay trong khung preview
+    if (containedOverlay) {
+      setIsFallbackFullscreen(true);
+      return;
+    }
+
+    const video = videoRef.current as
+      | (HTMLVideoElement & { webkitEnterFullscreen?: () => void })
+      | null;
+
+    // iPhone: giữ cách hiện tại (video.webkitEnterFullscreen) khi không khóa tua
+    if (isIPhone) {
+      if (!mustWatch && video && typeof video.webkitEnterFullscreen === 'function') {
+        try {
+          video.webkitEnterFullscreen();
+          return;
+        } catch {
+          // Rơi xuống lớp phủ dự phòng nếu iOS từ chối
+        }
+      }
+      setIsFallbackFullscreen(true);
+      return;
+    }
+
+    // Android / Chrome / Máy tính: requestFullscreen trên khung video, sau đó khóa ngang nếu video ngang
+    const target = containerRef.current as FullscreenElement | null;
     if (!target) return;
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => undefined);
-    } else if (target.requestFullscreen) {
-      target.requestFullscreen().catch(() => undefined);
+
+    const canRequestFs =
+      document.fullscreenEnabled !== false &&
+      (typeof target.requestFullscreen === 'function' ||
+        typeof target.webkitRequestFullscreen === 'function');
+
+    if (canRequestFs) {
+      try {
+        const req = target.requestFullscreen
+          ? target.requestFullscreen()
+          : target.webkitRequestFullscreen?.();
+        await Promise.resolve(req);
+        if (isLandscape) {
+          await lockLandscapeOrientation();
+          orientationLockedRef.current = true;
+        }
+        return;
+      } catch {
+        // Trình duyệt hoặc khung eLearning chặn fullscreen → dùng lớp phủ dự phòng
+      }
+    }
+
+    // Dự phòng: lớp phủ kín toàn khung bài học (position: fixed, nền đen, có nút Thoát)
+    setIsFallbackFullscreen(true);
+    if (isLandscape) {
+      await lockLandscapeOrientation();
+      orientationLockedRef.current = true;
     }
   };
 
@@ -179,6 +438,25 @@ export function VideoCard({
     if (!video) return;
     const dur = Number.isFinite(video.duration) ? video.duration : 0;
     setDuration(dur);
+
+    // Tự đọc kích thước video (hỗ trợ cả bài cũ chưa lưu tỷ lệ)
+    const meta = computeVideoOrientationMeta(
+      video.videoWidth,
+      video.videoHeight,
+    );
+    if (meta) {
+      setDetectedMeta((prev) => {
+        if (
+          prev &&
+          prev.width === meta.width &&
+          prev.height === meta.height
+        ) {
+          return prev;
+        }
+        return meta;
+      });
+      onMetadataDetected?.(meta);
+    }
 
     const savedTime = progress?.currentTimeSeconds ?? 0;
     if (!hasRestoredPositionRef.current && savedTime > 0 && dur > 0) {
@@ -309,13 +587,69 @@ export function VideoCard({
     duration > 0 ? Math.min(100, (maxWatchedRef.current / duration) * 100) : 0;
   const showControls = !isPlaying || isScrubbing || controlsVisible;
 
+  const isPortraitMobile =
+    previewViewport !== undefined
+      ? previewViewport === 'mobile-portrait'
+      : isWindowPortraitMobile;
+
+  const isFullFrame = isFallbackFullscreen || isLandscapeImmersive;
+  const isAnyFullscreen = isNativeFullscreen || isFallbackFullscreen;
+
+  const showRotateChip =
+    !videoError &&
+    Boolean(srcUrl) &&
+    isLandscape &&
+    isPortraitMobile &&
+    !isAnyFullscreen &&
+    !isLandscapeImmersive &&
+    showControls;
+
+  const portraitMaxHeight = containedOverlay ? '460px' : '70dvh';
+
+  const containerInlineStyle: React.CSSProperties | undefined =
+    isNativeFullscreen || isFullFrame
+      ? undefined
+      : isPortrait
+        ? {
+            aspectRatio: `${ratioW} / ${ratioH}`,
+            width: `min(100%, calc(${portraitMaxHeight} * ${ratioW} / ${ratioH}))`,
+            maxHeight: portraitMaxHeight,
+          }
+        : isSquare
+          ? {
+              aspectRatio: '1 / 1',
+              width: `min(100%, ${portraitMaxHeight})`,
+              maxHeight: portraitMaxHeight,
+            }
+          : {
+              aspectRatio: `${ratioW} / ${ratioH}`,
+            };
+
+  const containerClassName = isNativeFullscreen
+    ? 'relative h-full w-full overflow-hidden bg-black select-none'
+    : isFullFrame
+      ? containedOverlay
+        ? 'absolute inset-0 z-50 h-full w-full overflow-hidden bg-black select-none'
+        : 'fixed inset-0 z-[70] h-[100dvh] w-[100vw] overflow-hidden bg-black select-none'
+      : `relative overflow-hidden rounded-xl border border-slate-200 bg-slate-950 select-none ${
+          isPortrait || isSquare ? 'mx-auto' : 'w-full'
+        }`;
+
   return (
-    <article className={CARD_TYPOGRAPHY.cardSurface}>
+    <article
+      className={
+        isFullFrame
+          ? containedOverlay
+            ? 'h-full min-h-[260px] w-full bg-black'
+            : 'h-full w-full bg-black'
+          : CARD_TYPOGRAPHY.cardSurface
+      }
+    >
       <CardHeader
         title={card.title}
         variant="content"
         inlineTitle
-        className="mb-4"
+        className={isFullFrame ? 'hidden' : 'mb-4'}
         topLeft={
           mustWatch ? (
             isCompleted ? (
@@ -344,7 +678,8 @@ export function VideoCard({
             scheduleHide();
           }
         }}
-        className="relative aspect-video w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-950 select-none"
+        className={containerClassName}
+        style={containerInlineStyle}
       >
         {!videoError && srcUrl ? (
           <video
@@ -370,6 +705,51 @@ export function VideoCard({
               Vui lòng kiểm tra tệp {card.src} trong thư mục media.
             </p>
           </div>
+        )}
+
+        {/* Chip gợi ý xoay ngang (chỉ hiện với video ngang trên điện thoại cầm dọc) */}
+        {showRotateChip && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleFullscreen();
+            }}
+            aria-label="Xoay ngang để xem rõ hơn"
+            className="absolute top-2 right-2 z-30 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2.5 py-1.5 text-xs font-medium text-white shadow ring-1 ring-white/25 transition-colors hover:bg-black/85 active:bg-black cursor-pointer"
+          >
+            <span>⟲ Xoay ngang để xem rõ hơn</span>
+          </button>
+        )}
+
+        {/* Nút Thoát rõ ràng khi đang mở lớp phủ toàn màn hình dự phòng */}
+        {isFallbackFullscreen && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              exitFallbackFullscreen();
+            }}
+            aria-label="Thoát toàn màn hình"
+            className={`absolute top-3 right-3 z-40 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-black/75 px-3.5 py-2 text-sm font-semibold text-white shadow-lg ring-1 ring-white/30 transition-opacity duration-200 hover:bg-black/90 active:bg-black cursor-pointer ${
+              showControls
+                ? 'opacity-100 pointer-events-auto'
+                : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+            <span>Thoát</span>
+          </button>
+        )}
+
+        {/* Cảnh báo chặn tua hiển thị bên trong khung khi đang toàn màn hình / xoay ngang */}
+        {seekWarning && (isFullFrame || isNativeFullscreen) && (
+          <p
+            role="status"
+            className="pointer-events-none absolute inset-x-4 bottom-16 z-40 mx-auto max-w-md rounded-xl border border-red-300 bg-red-950/90 px-4 py-2.5 text-center text-sm font-medium text-white shadow-lg"
+          >
+            Không thể tua vượt quá đoạn đã xem. Vui lòng xem hết video để đi tiếp.
+          </p>
         )}
 
         {/* Center Play overlay when paused/not playing */}
@@ -400,6 +780,15 @@ export function VideoCard({
                 ? 'opacity-100 pointer-events-auto'
                 : 'opacity-0 pointer-events-none'
             }`}
+            style={
+              isFullFrame || isNativeFullscreen
+                ? {
+                    paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+                    paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+                    paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
+                  }
+                : undefined
+            }
           >
             <div className="flex items-center gap-0.5 @lg:gap-1">
               <button
@@ -484,22 +873,28 @@ export function VideoCard({
                 )}
               </button>
 
-              {!hideFullscreenButton && (
-                <button
-                  type="button"
-                  onClick={handleFullscreen}
-                  aria-label="Toàn màn hình"
-                  className="flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 active:bg-white/25 cursor-pointer"
-                >
+              <button
+                type="button"
+                onClick={() => {
+                  void handleFullscreen();
+                }}
+                aria-label={
+                  isAnyFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình'
+                }
+                className="flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-white hover:bg-white/15 active:bg-white/25 cursor-pointer"
+              >
+                {isAnyFullscreen ? (
+                  <Minimize2 className="h-5 w-5" aria-hidden="true" />
+                ) : (
                   <Maximize2 className="h-5 w-5" aria-hidden="true" />
-                </button>
-              )}
+                )}
+              </button>
             </div>
           </div>
         )}
       </div>
 
-      {seekWarning && (
+      {seekWarning && !isFullFrame && !isNativeFullscreen && (
         <p
           role="status"
           className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[0.94em] font-medium"

@@ -279,6 +279,12 @@ export function Player({
     if (typeof window === 'undefined') return false;
     return window.innerHeight < SHORT_FRAME_HEIGHT_PX;
   });
+  const [isLandscapeMobileViewport, setIsLandscapeMobileViewport] =
+    useState<boolean>(() => {
+      if (typeof window === 'undefined') return false;
+      return window.innerWidth > window.innerHeight && window.innerHeight < 500;
+    });
+  const [isVideoOverlayOpen, setIsVideoOverlayOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -291,15 +297,18 @@ export function Player({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const updateHeight = () => {
+    const updateViewportMetrics = () => {
       setIsShortFrame(window.innerHeight < SHORT_FRAME_HEIGHT_PX);
+      setIsLandscapeMobileViewport(
+        window.innerWidth > window.innerHeight && window.innerHeight < 500,
+      );
     };
-    updateHeight();
-    window.addEventListener('resize', updateHeight);
-    window.addEventListener('orientationchange', updateHeight);
+    updateViewportMetrics();
+    window.addEventListener('resize', updateViewportMetrics);
+    window.addEventListener('orientationchange', updateViewportMetrics);
     return () => {
-      window.removeEventListener('resize', updateHeight);
-      window.removeEventListener('orientationchange', updateHeight);
+      window.removeEventListener('resize', updateViewportMetrics);
+      window.removeEventListener('orientationchange', updateViewportMetrics);
     };
   }, []);
 
@@ -1760,16 +1769,30 @@ export function Player({
     );
   }
 
+  const isAutoLandscapeVideo =
+    !fillContainer &&
+    currentCard?.type === 'video' &&
+    isLandscapeMobileViewport;
+  const isVideoImmersive =
+    currentCard?.type === 'video' &&
+    (isAutoLandscapeVideo || isVideoOverlayOpen);
+
   return (
     <MediaResolverProvider value={assetUrls}>
       <div
         style={themeStyle}
         className={`relative flex ${
           fillContainer ? 'h-full' : 'h-[100dvh]'
-        } flex-col overflow-hidden bg-[#F5F6F8] text-slate-900`}
+        } flex-col overflow-hidden ${
+          isVideoImmersive ? 'bg-black' : 'bg-[#F5F6F8]'
+        } text-slate-900`}
       >
         {/* Top Progress Bar + Compact Header */}
-        <header className="shrink-0 border-b border-slate-200 bg-white">
+        <header
+          className={`shrink-0 border-b border-slate-200 bg-white ${
+            isVideoImmersive ? 'hidden' : ''
+          }`}
+        >
           {htmlMode && Boolean(lesson.settings?.showOfflineNotice) && (
             <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-center text-sm font-medium text-amber-900">
               Bản học ngoài eLearning – kết quả không được ghi nhận tự động
@@ -1888,31 +1911,46 @@ export function Player({
         {/* Main Content Stage (no outer page scrollbar; card & outline scroll independently) */}
         <main className="min-h-0 flex-1 overflow-hidden">
           <div
-            className={`mx-auto flex h-full min-h-0 items-stretch justify-center gap-6 px-4 ${
-              applyWideScale ? 'max-w-[1290px]' : 'max-w-6xl'
-            }`}
+            className={
+              isVideoImmersive
+                ? 'flex h-full w-full min-h-0 items-stretch justify-center p-0'
+                : `mx-auto flex h-full min-h-0 items-stretch justify-center gap-6 px-4 ${
+                    applyWideScale ? 'max-w-[1290px]' : 'max-w-6xl'
+                  }`
+            }
           >
             {/* Active Card Viewport */}
             <div
               ref={scrollContainerRef}
-              onTouchStart={handleTouchStart}
-              onTouchEnd={handleTouchEnd}
-              className={`flex min-h-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain ${
-                isCompactChrome ? 'py-2.5' : 'py-4 sm:py-6'
-              } ${applyWideScale ? 'max-w-[752px]' : 'max-w-2xl'}`}
+              onTouchStart={isVideoImmersive ? undefined : handleTouchStart}
+              onTouchEnd={isVideoImmersive ? undefined : handleTouchEnd}
+              className={
+                isVideoImmersive
+                  ? 'flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-black p-0'
+                  : `flex min-h-0 w-full flex-1 flex-col overflow-y-auto overscroll-contain ${
+                      isCompactChrome ? 'py-2.5' : 'py-4 sm:py-6'
+                    } ${applyWideScale ? 'max-w-[752px]' : 'max-w-2xl'}`
+              }
             >
               <div
                 className={
-                  compactMobileFrame ? 'w-full' : 'w-full sm:my-auto'
+                  isVideoImmersive
+                    ? 'h-full w-full'
+                    : compactMobileFrame
+                      ? 'w-full'
+                      : 'w-full sm:my-auto'
                 }
               >
                 <motion.div
                   key={shakeTrigger}
                   animate={
-                    shakeTrigger > 0 ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }
+                    !isVideoImmersive && shakeTrigger > 0
+                      ? { x: [0, -8, 8, -5, 5, 0] }
+                      : { x: 0 }
                   }
                   transition={{ duration: 0.28 }}
-                  className="w-full"
+                  style={isVideoImmersive ? { transform: 'none' } : undefined}
+                  className={isVideoImmersive ? 'h-full w-full' : 'w-full'}
                 >
                   <AnimatePresence mode="wait" initial={false} custom={direction}>
                     <motion.div
@@ -1922,8 +1960,13 @@ export function Player({
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: direction * -28 }}
                       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                      className="@container w-full"
+                      className={
+                        isVideoImmersive
+                          ? '@container h-full w-full'
+                          : '@container w-full'
+                      }
                       style={{
+                        ...(isVideoImmersive ? { transform: 'none' } : {}),
                         fontSize: `${
                           Math.round(
                             resolveCardBodyFontSizePx(
@@ -1961,6 +2004,9 @@ export function Player({
                           card={currentCard}
                           mustWatchDefault={mustWatchDefault}
                           progress={videoProgress[currentIndex]}
+                          isLandscapeImmersive={isAutoLandscapeVideo}
+                          onImmersiveChange={setIsVideoOverlayOpen}
+                          containedOverlay={fillContainer}
                           onProgressChange={(next) =>
                             setVideoProgress((prev) => ({
                               ...prev,
@@ -2105,7 +2151,7 @@ export function Player({
             </div>
 
             {/* Desktop Companion Outline (exact height between header & footer, internal scroll) */}
-            {showDesktopOutline && (
+            {showDesktopOutline && !isVideoImmersive && (
               <aside
                 aria-label="Mục lục bài học"
                 className={`hidden lg:flex my-4 sm:my-6 min-h-0 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${
@@ -2204,7 +2250,7 @@ export function Player({
         <footer
           className={`shrink-0 border-t border-slate-200 bg-white ${
             isCompactChrome ? 'py-1.5' : applyWideScale ? 'py-2.5' : 'py-2'
-          }`}
+          } ${isVideoImmersive ? 'hidden' : ''}`}
         >
           <div
             className={`mx-auto flex items-center justify-center gap-6 px-4 ${

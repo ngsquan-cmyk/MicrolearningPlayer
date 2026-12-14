@@ -1,4 +1,4 @@
-import { ImageEditParams } from '../types/lesson';
+import { ImageEditParams, VideoOrientation } from '../types/lesson';
 
 export interface ProcessedImageResult {
   blob: Blob;
@@ -11,10 +11,21 @@ export interface ProcessedImageResult {
   warningOver500KB: boolean;
 }
 
+export interface VideoOrientationMeta {
+  width: number;
+  height: number;
+  orientation: VideoOrientation;
+  aspectRatio: string;
+}
+
 export interface ProcessedVideoResult {
   blob: Blob;
   sizeBytes: number;
   durationSeconds: number;
+  width: number;
+  height: number;
+  orientation?: VideoOrientation;
+  aspectRatio?: string;
   warningOver30MB: boolean;
 }
 
@@ -201,6 +212,107 @@ export async function renderImagePreviewBlob(
   return { blob, width: canvas.width, height: canvas.height };
 }
 
+const COMMON_VIDEO_RATIOS: Array<{ label: string; value: number }> = [
+  { label: '16:9', value: 16 / 9 },
+  { label: '9:16', value: 9 / 16 },
+  { label: '4:3', value: 4 / 3 },
+  { label: '3:4', value: 3 / 4 },
+  { label: '1:1', value: 1 },
+  { label: '21:9', value: 21 / 9 },
+  { label: '16:10', value: 16 / 10 },
+  { label: '10:16', value: 10 / 16 },
+  { label: '3:2', value: 3 / 2 },
+  { label: '2:3', value: 2 / 3 },
+  { label: '4:5', value: 4 / 5 },
+  { label: '5:4', value: 5 / 4 },
+];
+
+function gcdInt(a: number, b: number): number {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return x || 1;
+}
+
+export function computeVideoOrientationMeta(
+  width?: number,
+  height?: number,
+): VideoOrientationMeta | null {
+  if (
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+
+  const w = Math.round(width);
+  const h = Math.round(height);
+  const ratio = w / h;
+
+  const orientation: VideoOrientation =
+    w > h ? 'landscape' : h > w ? 'portrait' : 'square';
+
+  let aspectRatio = '';
+  let bestDiff = Infinity;
+  for (const preset of COMMON_VIDEO_RATIOS) {
+    const diff = Math.abs(ratio - preset.value) / preset.value;
+    if (diff < 0.035 && diff < bestDiff) {
+      bestDiff = diff;
+      aspectRatio = preset.label;
+    }
+  }
+
+  if (!aspectRatio) {
+    const divisor = gcdInt(w, h);
+    const rw = w / divisor;
+    const rh = h / divisor;
+    if (rw <= 32 && rh <= 32) {
+      aspectRatio = `${rw}:${rh}`;
+    } else if (ratio >= 1) {
+      aspectRatio = `${Number(ratio.toFixed(2))}:1`;
+    } else {
+      aspectRatio = `1:${Number((1 / ratio).toFixed(2))}`;
+    }
+  }
+
+  return { width: w, height: h, orientation, aspectRatio };
+}
+
+export function formatVideoOrientationLabel(input: {
+  width?: number;
+  height?: number;
+  orientation?: VideoOrientation;
+  aspectRatio?: string;
+}): string | null {
+  const computed = computeVideoOrientationMeta(input.width, input.height);
+  const orientation = computed?.orientation ?? input.orientation;
+  if (!orientation) return null;
+  const ratio =
+    computed?.aspectRatio ??
+    input.aspectRatio ??
+    (orientation === 'landscape'
+      ? '16:9'
+      : orientation === 'portrait'
+        ? '9:16'
+        : '1:1');
+
+  if (orientation === 'landscape') {
+    return `Video ngang ${ratio} – học viên có thể xoay ngang để xem`;
+  }
+  if (orientation === 'portrait') {
+    return `Video dọc ${ratio}`;
+  }
+  return `Video vuông ${ratio}`;
+}
+
 export async function inspectMp4Video(file: File): Promise<ProcessedVideoResult> {
   const nameLower = file.name.toLowerCase();
   const isMp4 = file.type === 'video/mp4' || nameLower.endsWith('.mp4');
@@ -210,14 +322,20 @@ export async function inspectMp4Video(file: File): Promise<ProcessedVideoResult>
     );
   }
 
-  const durationSeconds = await new Promise<number>((resolve, reject) => {
+  const videoInfo = await new Promise<{
+    durationSeconds: number;
+    width: number;
+    height: number;
+  }>((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
     video.onloadedmetadata = () => {
       const dur = Number.isFinite(video.duration) ? video.duration : 0;
+      const w = Number.isFinite(video.videoWidth) ? video.videoWidth : 0;
+      const h = Number.isFinite(video.videoHeight) ? video.videoHeight : 0;
       URL.revokeObjectURL(url);
-      resolve(dur);
+      resolve({ durationSeconds: dur, width: w, height: h });
     };
     video.onerror = () => {
       URL.revokeObjectURL(url);
@@ -230,13 +348,22 @@ export async function inspectMp4Video(file: File): Promise<ProcessedVideoResult>
     video.src = url;
   });
 
+  const orientationMeta = computeVideoOrientationMeta(
+    videoInfo.width,
+    videoInfo.height,
+  );
+
   const normalizedBlob =
     file.type === 'video/mp4' ? file : new Blob([file], { type: 'video/mp4' });
 
   return {
     blob: normalizedBlob,
     sizeBytes: normalizedBlob.size,
-    durationSeconds,
+    durationSeconds: videoInfo.durationSeconds,
+    width: videoInfo.width,
+    height: videoInfo.height,
+    orientation: orientationMeta?.orientation,
+    aspectRatio: orientationMeta?.aspectRatio,
     warningOver30MB: normalizedBlob.size > VIDEO_WARN_BYTES,
   };
 }

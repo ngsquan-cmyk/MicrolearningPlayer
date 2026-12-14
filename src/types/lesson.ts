@@ -69,12 +69,18 @@ export interface FlipCardData {
   hidden?: boolean;
 }
 
+export type VideoOrientation = 'landscape' | 'portrait' | 'square';
+
 export interface VideoCardData {
   type: 'video';
   title: string;
   src: string;
   poster?: string;
   mustWatch?: boolean;
+  videoWidth?: number;
+  videoHeight?: number;
+  orientation?: VideoOrientation;
+  aspectRatio?: string;
   outlineTitle?: string;
   fontSize?: FontSizePreset;
   hidden?: boolean;

@@ -4,9 +4,9 @@ import { NumericCardData, NumericToleranceType } from '../../types/lesson';
 import { BLOOM_LEVELS, isValidBloomLevel } from '../../utils/bloom';
 import {
   COMMON_NUMERIC_UNITS,
-  DEFAULT_NUMERIC_INSTRUCTION,
   formatNumericWithUnit,
   formatVietnameseNumber,
+  getDefaultNumericInstruction,
   getNumericMaxDiff,
   parseVietnameseNumber,
 } from '../../utils/numericUtils';
@@ -115,7 +115,7 @@ export function NumericInspector({
               instruction: e.target.value ? e.target.value : undefined,
             })
           }
-          placeholder={DEFAULT_NUMERIC_INSTRUCTION}
+          placeholder={getDefaultNumericInstruction(card)}
           className="mt-1.5 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base"
         />
       </div>
@@ -145,7 +145,7 @@ export function NumericInspector({
           />
           {answerInvalid ? (
             <p className="mt-1 text-xs font-medium text-[#C8102E]">
-              Số chưa đúng định dạng (dấu chấm ngăn hàng nghìn, dấu phẩy cho số lẻ).
+              Chưa đúng định dạng số – số lẻ dùng dấu phẩy.
             </p>
           ) : Number.isFinite(card.answer) ? (
             <p className="mt-1 text-xs text-slate-500 tabular-nums">

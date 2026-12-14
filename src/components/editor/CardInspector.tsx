@@ -19,9 +19,11 @@ import {
 } from '../../types/lesson';
 import {
   DEFAULT_IMAGE_EDIT,
+  VideoOrientationMeta,
   compressImageToMax1280,
   formatDurationShort,
   formatFileSize,
+  formatVideoOrientationLabel,
   inspectMp4Video,
 } from '../../utils/mediaProcessor';
 import { StoredAssetRecord, saveProjectAsset } from '../../utils/editorStorage';
@@ -60,6 +62,7 @@ interface CardInspectorProps {
   onAssetStored: (record: StoredAssetRecord, meta: MediaAssetMeta) => void;
   onPreviewAssetUrl: (relPath: string, previewUrl: string) => void;
   onOpenVideoGuide: () => void;
+  detectedVideoMeta?: VideoOrientationMeta | null;
 }
 
 const LIST_ICONS = [
@@ -86,6 +89,7 @@ export function CardInspector({
   onAssetStored,
   onPreviewAssetUrl,
   onOpenVideoGuide,
+  detectedVideoMeta,
 }: CardInspectorProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isProcessingMedia, setIsProcessingMedia] = useState(false);
@@ -153,6 +157,8 @@ export function CardInspector({
         mimeType: 'video/mp4',
         sizeBytes: inspected.sizeBytes,
         durationSeconds: inspected.durationSeconds,
+        width: inspected.width > 0 ? inspected.width : undefined,
+        height: inspected.height > 0 ? inspected.height : undefined,
       };
       const record = await saveProjectAsset(projectId, {
         relPath,
@@ -160,10 +166,19 @@ export function CardInspector({
         mimeType: 'video/mp4',
         sizeBytes: inspected.sizeBytes,
         durationSeconds: inspected.durationSeconds,
+        width: inspected.width > 0 ? inspected.width : undefined,
+        height: inspected.height > 0 ? inspected.height : undefined,
         blob: inspected.blob,
       });
       onAssetStored(record, meta);
-      onUpdateCard({ ...card, src: relPath });
+      onUpdateCard({
+        ...card,
+        src: relPath,
+        videoWidth: inspected.width > 0 ? inspected.width : undefined,
+        videoHeight: inspected.height > 0 ? inspected.height : undefined,
+        orientation: inspected.orientation,
+        aspectRatio: inspected.aspectRatio,
+      });
     } catch (err) {
       setUploadError(
         err instanceof Error ? err.message : 'Không thể xử lý tệp video MP4.',
@@ -946,7 +961,16 @@ export function CardInspector({
                   {card.src && (
                     <button
                       type="button"
-                      onClick={() => onUpdateCard({ ...card, src: '' })}
+                      onClick={() =>
+                        onUpdateCard({
+                          ...card,
+                          src: '',
+                          videoWidth: undefined,
+                          videoHeight: undefined,
+                          orientation: undefined,
+                          aspectRatio: undefined,
+                        })
+                      }
                       className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base font-medium text-slate-700 hover:text-[#C8102E] cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -955,18 +979,51 @@ export function CardInspector({
                   )}
                 </div>
 
-                {videoMeta && (
-                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-base">
-                    <p className="truncate font-semibold text-slate-900">
-                      {videoMeta.name}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-slate-700 tabular-nums">
-                      <span>Thời lượng: {formatDurationShort(videoMeta.durationSeconds)}</span>
-                      <span>·</span>
-                      <span>Dung lượng clip: {formatFileSize(videoMeta.sizeBytes)}</span>
-                    </div>
-                  </div>
-                )}
+                {(() => {
+                  const orientationLabel = card.src
+                    ? formatVideoOrientationLabel({
+                        width:
+                          card.videoWidth ??
+                          videoMeta?.width ??
+                          detectedVideoMeta?.width,
+                        height:
+                          card.videoHeight ??
+                          videoMeta?.height ??
+                          detectedVideoMeta?.height,
+                        orientation:
+                          card.orientation ?? detectedVideoMeta?.orientation,
+                        aspectRatio:
+                          card.aspectRatio ?? detectedVideoMeta?.aspectRatio,
+                      })
+                    : null;
+
+                  return (
+                    <>
+                      {videoMeta && (
+                        <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3 text-base">
+                          <p className="truncate font-semibold text-slate-900">
+                            {videoMeta.name}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-3 text-slate-700 tabular-nums">
+                            <span>Thời lượng: {formatDurationShort(videoMeta.durationSeconds)}</span>
+                            <span>·</span>
+                            <span>Dung lượng clip: {formatFileSize(videoMeta.sizeBytes)}</span>
+                          </div>
+                          {orientationLabel && (
+                            <p className="mt-1.5 text-sm font-medium text-[#0068B8]">
+                              {orientationLabel}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {!videoMeta && orientationLabel && (
+                        <p className="mt-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0068B8]">
+                          {orientationLabel}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="mt-3 flex items-center justify-between border-t border-slate-200 pt-3 text-base">
                   <span className="font-medium text-slate-700">Tổng dung lượng gói:</span>
