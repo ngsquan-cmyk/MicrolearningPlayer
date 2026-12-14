@@ -8,6 +8,7 @@ import {
   triggerBlobDownload,
 } from './exportPreparation';
 import { buildScormZipBlob, validateLessonForExport } from './scormExporter';
+import { APP_VERSION_LABEL } from '../constants/appVersion';
 
 const HTML_SHELL_OVERHEAD_BYTES = 550 * 1024;
 
@@ -126,6 +127,7 @@ export async function buildOfflineHtmlBlob(
     '',
   );
 
+  const appVersionMeta = `<meta name="app-version" content="${APP_VERSION_LABEL}" />`;
   const flagsScript = '<script>window.__MM_HTML_MODE__=true;</script>';
   const courseScript = `<script>window.COURSE=${safeCourseJson};</script>`;
 
@@ -133,10 +135,10 @@ export async function buildOfflineHtmlBlob(
     html = html.replace(
       /<head([^>]*)>/i,
       (_match, attrs: string) =>
-        `<head${attrs}>\n    ${flagsScript}\n    ${courseScript}`,
+        `<head${attrs}>\n    ${appVersionMeta}\n    ${flagsScript}\n    ${courseScript}`,
     );
   } else {
-    html = `${flagsScript}\n${courseScript}\n${html}`;
+    html = `${appVersionMeta}\n${flagsScript}\n${courseScript}\n${html}`;
   }
 
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });

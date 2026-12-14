@@ -15,6 +15,7 @@ import { RichText } from '../RichText';
 import { formatOrderingPoints } from '../../utils/orderingUtils';
 import { applyKeepTogether } from '../../utils/keepTogether';
 import { CARD_TYPOGRAPHY } from '../../utils/typography';
+import { APP_VERSION_LABEL } from '../../constants/appVersion';
 
 interface SummaryCardProps {
   card: SummaryCardData;
@@ -304,12 +305,11 @@ export function SummaryCard({
           </div>
         )}
 
-        {typeof version === 'number' && version >= 1 && (
-          <p className="mt-6 text-xs text-slate-400 tabular-nums">
-            Phiên bản v{version}
-            {exportedAt ? ` – ${exportedAt}` : ''}
-          </p>
-        )}
+        <p className="mt-6 text-xs text-slate-400 tabular-nums">
+          {typeof version === 'number' && version >= 1
+            ? `Phiên bản v${version}${exportedAt ? ` – ${exportedAt}` : ''} · ${APP_VERSION_LABEL}`
+            : APP_VERSION_LABEL}
+        </p>
       </div>
     </article>
   );

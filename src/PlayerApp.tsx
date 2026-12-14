@@ -38,6 +38,12 @@ import {
   shouldShowHtmlResumePrompt,
 } from './utils/htmlResultStorage';
 import { Player } from './components/Player';
+import { InAppBrowserGate } from './components/InAppBrowserGate';
+import {
+  dismissInAppInterstitialForSession,
+  isInAppInterstitialDismissedForSession,
+  shouldShowInAppBrowserPrompt,
+} from './utils/inAppBrowser';
 
 export default function PlayerApp() {
   const [isLoading, setIsLoading] = useState(true);
@@ -93,6 +99,7 @@ export default function PlayerApp() {
   const [initialHtmlAttempt, setInitialHtmlAttempt] =
     useState<HtmlAttemptRecord | null>(null);
   const [playerRetryKey, setPlayerRetryKey] = useState(0);
+  const [showInAppGate, setShowInAppGate] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const startFresh = useCallback((data: LessonContent, notifyScorm: boolean) => {
@@ -272,6 +279,7 @@ export default function PlayerApp() {
   const bootstrapPlayer = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    setShowInAppGate(false);
 
     try {
       const searchParams = new URLSearchParams(window.location.search);
@@ -282,6 +290,12 @@ export default function PlayerApp() {
 
       if (isHtmlMode) {
         setIsHtmlSession(true);
+        if (
+          !isInAppInterstitialDismissedForSession() &&
+          shouldShowInAppBrowserPrompt({ scormActive: false })
+        ) {
+          setShowInAppGate(true);
+        }
         const savedAttempt = loadHtmlAttempt(data.id);
         if (savedAttempt) {
           const prepared = prepareLessonCards(data, savedAttempt.mcqOrders, {
@@ -375,6 +389,13 @@ export default function PlayerApp() {
 
       setIsHtmlSession(false);
       const scormInfo = scormService.initialize(data.cards.length ?? 1);
+
+      if (
+        !isInAppInterstitialDismissedForSession() &&
+        shouldShowInAppBrowserPrompt({ scormActive: scormInfo !== null })
+      ) {
+        setShowInAppGate(true);
+      }
 
       if (scormInfo && shouldShowScormResumePrompt(scormInfo)) {
         setPendingResume({ lesson: data, resumeData: scormInfo });
@@ -609,6 +630,26 @@ export default function PlayerApp() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  const gateLesson =
+    lesson ??
+    pendingResume?.lesson ??
+    pendingHtmlResume?.lesson ??
+    pendingHtmlEntry;
+
+  if (showInAppGate && gateLesson) {
+    return (
+      <InAppBrowserGate
+        lessonTitle={gateLesson.title}
+        primaryColor={gateLesson.theme?.primary || '#C8102E'}
+        accentColor={gateLesson.theme?.accent || '#0068B8'}
+        onContinueInApp={() => {
+          dismissInAppInterstitialForSession();
+          setShowInAppGate(false);
+        }}
+      />
     );
   }
 

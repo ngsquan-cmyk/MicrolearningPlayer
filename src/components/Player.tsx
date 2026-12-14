@@ -2007,6 +2007,11 @@ export function Player({
                           isLandscapeImmersive={isAutoLandscapeVideo}
                           onImmersiveChange={setIsVideoOverlayOpen}
                           containedOverlay={fillContainer}
+                          suppressExternalBrowserHints={
+                            Boolean(onBackToEditor) ||
+                            isEmbeddedLms ||
+                            scormService.isConnected()
+                          }
                           onProgressChange={(next) =>
                             setVideoProgress((prev) => ({
                               ...prev,

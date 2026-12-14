@@ -22,6 +22,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  QrCode,
   RotateCcw,
   Save,
   Smartphone,
@@ -107,6 +108,8 @@ import { CardInspector } from './CardInspector';
 import { LessonSettingsPanel } from './LessonSettingsPanel';
 import { TemplatePickerModal } from './TemplatePickerModal';
 import { VideoGuideModal } from './VideoGuideModal';
+import { LessonQrModal } from './LessonQrModal';
+import { APP_VERSION_LABEL } from '../../constants/appVersion';
 
 interface EditorWorkspaceProps {
   project: EditorProject;
@@ -287,12 +290,19 @@ export function EditorWorkspace({
     'scorm' | 'html' | 'both'
   >('scorm');
   const [isHtmlExportModalOpen, setIsHtmlExportModalOpen] = useState(false);
+  const [htmlExportResult, setHtmlExportResult] = useState<{
+    fileName: string;
+    totalBytes: number;
+    versionNote: string;
+  } | null>(null);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isExportingScorm, setIsExportingScorm] = useState(false);
   const [isExportingHtml, setIsExportingHtml] = useState(false);
   const [isExportingBoth, setIsExportingBoth] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error';
     text: string;
+    showQrAction?: boolean;
   } | null>(null);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
 
@@ -528,7 +538,8 @@ export function EditorWorkspace({
   // Auto-dismiss status banner
   useEffect(() => {
     if (!statusBanner) return;
-    const t = window.setTimeout(() => setStatusBanner(null), 4000);
+    const delayMs = statusBanner.showQrAction ? 15000 : 4000;
+    const t = window.setTimeout(() => setStatusBanner(null), delayMs);
     return () => window.clearTimeout(t);
   }, [statusBanner]);
 
@@ -765,6 +776,10 @@ export function EditorWorkspace({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isQrModalOpen) {
+          setIsQrModalOpen(false);
+          return;
+        }
         if (isExportMenuOpen) {
           setIsExportMenuOpen(false);
           return;
@@ -783,6 +798,7 @@ export function EditorWorkspace({
         isFullscreenPreview ||
         isTemplatePickerOpen ||
         isVideoGuideOpen ||
+        isQrModalOpen ||
         validationIssues !== null ||
         isHtmlExportModalOpen ||
         moveTargetModal !== null ||
@@ -1114,15 +1130,21 @@ export function EditorWorkspace({
         lastExportHash,
       );
       await persistExportedVersion(versionedLesson, exportHash);
-      setIsHtmlExportModalOpen(false);
       const versionNote = versionUnchanged
         ? `Phiên bản v${version} (nội dung không đổi so với lần xuất trước)`
         : `Phiên bản mới v${version}`;
+      setHtmlExportResult({
+        fileName,
+        totalBytes: finalBytes,
+        versionNote,
+      });
       setStatusBanner({
         type: 'success',
         text: `Đã xuất tệp HTML ngoại tuyến: ${fileName} (${formatFileSize(finalBytes)}) — ${versionNote}.`,
+        showQrAction: true,
       });
     } catch (err) {
+      setHtmlExportResult(null);
       setIsHtmlExportModalOpen(false);
       setStatusBanner({
         type: 'error',
@@ -1156,6 +1178,7 @@ export function EditorWorkspace({
       setStatusBanner({
         type: 'success',
         text: `Đã xuất cả hai: ${fileName} (${formatFileSize(finalBytes)}) gồm ${scormFileName} và ${htmlFileName} — ${versionNote}.`,
+        showQrAction: true,
       });
     } catch (err) {
       setStatusBanner({
@@ -1189,6 +1212,7 @@ export function EditorWorkspace({
       return;
     }
 
+    setHtmlExportResult(null);
     setIsHtmlExportModalOpen(true);
   };
 
@@ -1552,21 +1576,33 @@ export function EditorWorkspace({
         {statusBanner && (
           <div
             role="status"
-            className={`mt-2.5 flex items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-base font-medium ${
+            className={`mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-base font-medium ${
               statusBanner.type === 'success'
                 ? 'border-emerald-200 bg-emerald-50 text-[#53833A]'
                 : 'border-red-200 bg-red-50 text-[#C8102E]'
             }`}
           >
-            <span>{statusBanner.text}</span>
-            <button
-              type="button"
-              onClick={() => setStatusBanner(null)}
-              aria-label="Đóng thông báo"
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg cursor-pointer"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
+            <span className="min-w-0 flex-1">{statusBanner.text}</span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {statusBanner.showQrAction && (
+                <button
+                  type="button"
+                  onClick={() => setIsQrModalOpen(true)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-emerald-100/60 cursor-pointer"
+                >
+                  <QrCode className="h-4 w-4 text-[#0068B8]" aria-hidden="true" />
+                  <span>Tạo mã QR</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setStatusBanner(null)}
+                aria-label="Đóng thông báo"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
         {scenarioMigrationNotice && (
@@ -2099,6 +2135,7 @@ export function EditorWorkspace({
                             : 'desktop'
                       }
                       containedOverlay
+                      suppressExternalBrowserHints
                       onMetadataDetected={(meta) => {
                         if (!selectedCard.src) return;
                         setDetectedVideoMetas((prev) => {
@@ -2549,6 +2586,7 @@ export function EditorWorkspace({
                       onClick={async () => {
                         setValidationIssues(null);
                         if (pendingExportType === 'html') {
+                          setHtmlExportResult(null);
                           setIsHtmlExportModalOpen(true);
                         } else if (pendingExportType === 'both') {
                           await performBothExport();
@@ -2572,11 +2610,15 @@ export function EditorWorkspace({
         );
       })()}
 
-      {/* Standalone Offline HTML Export Preview Modal */}
+      {/* Standalone Offline HTML Export Preview & Result Modal */}
       {isHtmlExportModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-          onClick={() => !isExportingHtml && setIsHtmlExportModalOpen(false)}
+          onClick={() => {
+            if (isExportingHtml) return;
+            setHtmlExportResult(null);
+            setIsHtmlExportModalOpen(false);
+          }}
         >
           <div
             role="dialog"
@@ -2589,13 +2631,18 @@ export function EditorWorkspace({
               <div className="flex items-center gap-2.5">
                 <Globe className="h-6 w-6 text-[#0068B8]" aria-hidden="true" />
                 <h2 className="text-xl font-bold text-slate-900">
-                  Xuất bài học HTML ngoại tuyến
+                  {htmlExportResult
+                    ? 'Đã xuất bài học HTML ngoại tuyến'
+                    : 'Xuất bài học HTML ngoại tuyến'}
                 </h2>
               </div>
               <button
                 type="button"
                 disabled={isExportingHtml}
-                onClick={() => setIsHtmlExportModalOpen(false)}
+                onClick={() => {
+                  setHtmlExportResult(null);
+                  setIsHtmlExportModalOpen(false);
+                }}
                 aria-label="Đóng"
                 className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
@@ -2603,90 +2650,170 @@ export function EditorWorkspace({
               </button>
             </div>
 
-            <div className="flex flex-col gap-4 p-6">
-              <p className="text-base leading-relaxed text-slate-700">
-                Toàn bộ nội dung, hình ảnh và video MP4 sẽ được đóng gói vào{' '}
-                <strong className="text-slate-900">một tệp duy nhất</strong> để học viên mở trực tiếp trên trình duyệt ngoài eLearning.
-              </p>
+            {htmlExportResult ? (
+              <>
+                <div className="flex flex-col gap-4 p-6">
+                  <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-base text-[#53833A]">
+                    <Check className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+                    <p className="font-medium leading-relaxed">
+                      Tệp HTML đã được tải về máy. Nếu bạn tải lên web/mạng nội bộ để học viên quét mã, hãy bấm{' '}
+                      <strong>Tạo mã QR</strong> để tạo ảnh in poster.
+                    </p>
+                  </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2 text-base">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-600">Tên tệp xuất ra:</span>
-                  <span className="font-bold text-slate-900 break-all">
-                    {upcomingExportNames.offlineHtml}
-                  </span>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2 text-base">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600">Tên tệp:</span>
+                      <span className="font-bold text-slate-900 break-all">
+                        {htmlExportResult.fileName}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                      <span className="text-slate-600">Dung lượng:</span>
+                      <span className="font-bold tabular-nums text-slate-900">
+                        {formatFileSize(htmlExportResult.totalBytes)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                      <span className="text-slate-600">Phiên bản:</span>
+                      <span className="font-semibold text-right text-[#0068B8]">
+                        {htmlExportResult.versionNote} · {APP_VERSION_LABEL}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
-                  <span className="text-slate-600">Phiên bản:</span>
-                  <span
-                    className={`font-semibold text-right ${
-                      exportVersionInfo.isUnchanged
-                        ? 'text-slate-700'
-                        : 'text-[#0068B8]'
-                    }`}
-                  >
-                    {exportVersionInfo.label}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
-                  <span className="text-slate-600">Dung lượng dự kiến:</span>
-                  <span
-                    className={`font-bold tabular-nums ${
-                      isHtmlOver20MB ? 'text-amber-700' : 'text-[#53833A]'
-                    }`}
-                  >
-                    {formatFileSize(estimatedHtmlBytes)}
-                  </span>
-                </div>
-              </div>
 
-              {isHtmlOver20MB && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-base text-amber-950"
-                >
-                  <AlertTriangle
-                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
-                    aria-hidden="true"
-                  />
-                  <p className="leading-relaxed">
-                    <strong>Cảnh báo dung lượng lớn (&gt; 20 MB):</strong> Tệp HTML dự kiến khoảng{' '}
-                    <span className="font-bold tabular-nums">
-                      {formatFileSize(estimatedHtmlBytes)}
-                    </span>{' '}
-                    do nhúng video/ảnh dạng base64. Gợi ý: hãy dùng{' '}
-                    <strong>video 480p</strong> cho bản HTML để giảm dung lượng, tải nhanh hơn trên điện thoại và dễ gửi qua Zalo. Bạn cũng có thể nén bớt ảnh trước hoặc vẫn tiếp tục xuất.
+                <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHtmlExportResult(null);
+                      setIsHtmlExportModalOpen(false);
+                    }}
+                    className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsQrModalOpen(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0068B8] px-5 py-2 text-base font-semibold text-white hover:opacity-95 cursor-pointer"
+                  >
+                    <QrCode className="h-5 w-5" aria-hidden="true" />
+                    <span>Tạo mã QR</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-col gap-4 p-6">
+                  <p className="text-base leading-relaxed text-slate-700">
+                    Toàn bộ nội dung, hình ảnh và video MP4 sẽ được đóng gói vào{' '}
+                    <strong className="text-slate-900">một tệp duy nhất</strong> để học viên mở trực tiếp trên trình duyệt ngoài eLearning.
                   </p>
-                </div>
-              )}
-            </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 px-6 py-4">
-              <button
-                type="button"
-                disabled={isExportingHtml}
-                onClick={() => setIsHtmlExportModalOpen(false)}
-                className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={isExportingHtml}
-                onClick={performHtmlExport}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0068B8] px-5 py-2 text-base font-semibold text-white hover:opacity-95 cursor-pointer"
-              >
-                <Download className="h-5 w-5" aria-hidden="true" />
-                <span>
-                  {isExportingHtml
-                    ? 'Đang tạo tệp HTML...'
-                    : `Tải ${upcomingExportNames.offlineHtml}`}
-                </span>
-              </button>
-            </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 flex flex-col gap-2 text-base">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600">Tên tệp xuất ra:</span>
+                      <span className="font-bold text-slate-900 break-all">
+                        {upcomingExportNames.offlineHtml}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                      <span className="text-slate-600">Phiên bản:</span>
+                      <span
+                        className={`font-semibold text-right ${
+                          exportVersionInfo.isUnchanged
+                            ? 'text-slate-700'
+                            : 'text-[#0068B8]'
+                        }`}
+                      >
+                        {exportVersionInfo.label} · {APP_VERSION_LABEL}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+                      <span className="text-slate-600">Dung lượng dự kiến:</span>
+                      <span
+                        className={`font-bold tabular-nums ${
+                          isHtmlOver20MB ? 'text-amber-700' : 'text-[#53833A]'
+                        }`}
+                      >
+                        {formatFileSize(estimatedHtmlBytes)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isHtmlOver20MB && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-base text-amber-950"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
+                        aria-hidden="true"
+                      />
+                      <p className="leading-relaxed">
+                        <strong>Cảnh báo dung lượng lớn (&gt; 20 MB):</strong> Tệp HTML dự kiến khoảng{' '}
+                        <span className="font-bold tabular-nums">
+                          {formatFileSize(estimatedHtmlBytes)}
+                        </span>{' '}
+                        do nhúng video/ảnh dạng base64. Gợi ý: hãy dùng{' '}
+                        <strong>video 480p</strong> cho bản HTML để giảm dung lượng, tải nhanh hơn trên điện thoại và dễ gửi qua Zalo. Bạn cũng có thể nén bớt ảnh trước hoặc vẫn tiếp tục xuất.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-200 px-6 py-4">
+                  <button
+                    type="button"
+                    disabled={isExportingHtml}
+                    onClick={() => setIsQrModalOpen(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <QrCode className="h-5 w-5 text-[#0068B8]" aria-hidden="true" />
+                    <span>Tạo mã QR</span>
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isExportingHtml}
+                      onClick={() => {
+                        setHtmlExportResult(null);
+                        setIsHtmlExportModalOpen(false);
+                      }}
+                      className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-5 py-2 text-base font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isExportingHtml}
+                      onClick={performHtmlExport}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0068B8] px-5 py-2 text-base font-semibold text-white hover:opacity-95 cursor-pointer"
+                    >
+                      <Download className="h-5 w-5" aria-hidden="true" />
+                      <span>
+                        {isExportingHtml
+                          ? 'Đang tạo tệp HTML...'
+                          : `Tải ${upcomingExportNames.offlineHtml}`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
+
+      <LessonQrModal
+        isOpen={isQrModalOpen}
+        lessonId={lesson.id}
+        lessonTitle={lesson.title}
+        onClose={() => setIsQrModalOpen(false)}
+      />
       {moveTargetModal !== null && lesson.cards[moveTargetModal.fromIndex] && (
         <div
           role="dialog"

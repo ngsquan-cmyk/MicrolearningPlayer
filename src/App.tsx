@@ -49,8 +49,14 @@ import {
   seedDefaultProjectIfEmpty,
 } from './utils/editorStorage';
 import { Player } from './components/Player';
+import { InAppBrowserGate } from './components/InAppBrowserGate';
 import { EditorHome } from './components/editor/EditorHome';
 import { EditorWorkspace } from './components/editor/EditorWorkspace';
+import {
+  dismissInAppInterstitialForSession,
+  isInAppInterstitialDismissedForSession,
+  shouldShowInAppBrowserPrompt,
+} from './utils/inAppBrowser';
 
 export default function App() {
   const [appMode, setAppMode] = useState<'loading' | 'player' | 'editor'>('loading');
@@ -109,6 +115,7 @@ export default function App() {
   const [initialHtmlAttempt, setInitialHtmlAttempt] =
     useState<HtmlAttemptRecord | null>(null);
   const [playerRetryKey, setPlayerRetryKey] = useState(0);
+  const [showInAppGate, setShowInAppGate] = useState(false);
 
   // Editor state
   const [projects, setProjects] = useState<EditorProject[]>([]);
@@ -297,6 +304,7 @@ export default function App() {
   const bootstrapApp = useCallback(async () => {
     setAppMode('loading');
     setError(null);
+    setShowInAppGate(false);
 
     try {
       const searchParams = new URLSearchParams(window.location.search);
@@ -320,6 +328,12 @@ export default function App() {
         setAppMode('player');
         if (!sampleData) {
           throw sampleError ?? new Error('Không thể tải dữ liệu bài học.');
+        }
+        if (
+          !isInAppInterstitialDismissedForSession() &&
+          shouldShowInAppBrowserPrompt({ scormActive: false })
+        ) {
+          setShowInAppGate(true);
         }
 
         const savedAttempt = loadHtmlAttempt(sampleData.id);
@@ -424,6 +438,12 @@ export default function App() {
         setAppMode('player');
         if (!sampleData) {
           throw sampleError ?? new Error('Không thể tải dữ liệu bài học.');
+        }
+        if (
+          !isInAppInterstitialDismissedForSession() &&
+          shouldShowInAppBrowserPrompt({ scormActive: scormInfo !== null })
+        ) {
+          setShowInAppGate(true);
         }
 
         if (scormInfo && shouldShowScormResumePrompt(scormInfo)) {
@@ -787,6 +807,26 @@ export default function App() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  const gateLesson =
+    lesson ??
+    pendingResume?.lesson ??
+    pendingHtmlResume?.lesson ??
+    pendingHtmlEntry;
+
+  if (showInAppGate && gateLesson) {
+    return (
+      <InAppBrowserGate
+        lessonTitle={gateLesson.title}
+        primaryColor={gateLesson.theme?.primary || '#C8102E'}
+        accentColor={gateLesson.theme?.accent || '#0068B8'}
+        onContinueInApp={() => {
+          dismissInAppInterstitialForSession();
+          setShowInAppGate(false);
+        }}
+      />
     );
   }
 
